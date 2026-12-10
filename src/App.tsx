@@ -1,0 +1,425 @@
+import { useState } from 'react'
+import {
+  Subtitles,
+  Type,
+  Clapperboard,
+  Mic,
+  Sparkles,
+  AudioWaveform,
+  Scissors,
+  Film,
+  Cpu,
+  FolderKanban,
+  Crown,
+  Plus,
+  Home,
+  X,
+  CheckCircle2,
+} from 'lucide-react'
+import { VideoWorkspace, type LocalMediaInfo } from './components/VideoWorkspace'
+import { AutoCaptionStudio } from './components/AutoCaptionStudio'
+
+interface ToolItem {
+  id: string
+  name: string
+  desc: string
+  icon: typeof Subtitles
+  phase: string
+  featured?: boolean
+  statusText: string
+}
+
+const STUDIO_TOOLS: ToolItem[] = [
+  {
+    id: 'captions',
+    name: 'Auto Captions',
+    desc: 'Gujarati, Hindi & English word-by-word animated captions',
+    icon: Subtitles,
+    phase: 'Live · Phase 2',
+    featured: true,
+    statusText: 'Real Whisper AI caption engine with live animated preview, SRT & video export.',
+  },
+  {
+    id: 'kinetic',
+    name: 'Kinetic Typography',
+    desc: 'Lyric videos, pop-up, zoom, bounce & typewriter text motion',
+    icon: Type,
+    phase: 'Phase 3',
+    statusText: 'Browser canvas animated text & lyric video generator.',
+  },
+  {
+    id: 'script',
+    name: 'Script to Video',
+    desc: 'Turn scripts into multi-scene animated videos with voiceover',
+    icon: Clapperboard,
+    phase: 'Phase 3',
+    statusText: 'Scene splitter with custom backgrounds, animated text, and audio.',
+  },
+  {
+    id: 'tts',
+    name: 'Text to Voice',
+    desc: 'Free AI voiceovers for Hindi, Gujarati & English scripts',
+    icon: Mic,
+    phase: 'Phase 3',
+    statusText: 'Open-source TTS engine with speed & pitch controls.',
+  },
+  {
+    id: 'viral',
+    name: 'Viral Effects',
+    desc: 'Newspaper effect, flight map route & breaking news templates',
+    icon: Sparkles,
+    phase: 'Phase 3',
+    statusText: 'Ready-made Reels, Shorts, and business promo motion templates.',
+  },
+  {
+    id: 'audio',
+    name: 'Audio Editor',
+    desc: 'Waveform trim, cut, merge, EQ, fade & noise reduction',
+    icon: AudioWaveform,
+    phase: 'Phase 4',
+    statusText: 'Powered by Web Audio API + FFmpeg.wasm directly on device.',
+  },
+  {
+    id: 'bg-remove',
+    name: 'Background Remover',
+    desc: 'Free transparent PNG cutout · Video matting & chroma key',
+    icon: Scissors,
+    phase: 'Phase 4',
+    statusText: 'Client-side AI image cutout (₹0) + green screen video replacement.',
+  },
+  {
+    id: 'video-editor',
+    name: 'Video Editor',
+    desc: 'Trim, split, crop, 9:16 / 16:9 resize, speed & filters',
+    icon: Film,
+    phase: 'Phase 4',
+    statusText: 'FFmpeg.wasm timeline tools without slowing down Auto Captions.',
+  },
+  {
+    id: 'ai-studio',
+    name: 'AI Studio',
+    desc: 'Smart creator presets & batch social media workflows',
+    icon: Cpu,
+    phase: 'Phase 5',
+    statusText: 'Unified AI toolkit for Pro creator productivity.',
+  },
+  {
+    id: 'projects',
+    name: 'My Projects',
+    desc: 'Manage local drafts, exported SRTs & recent sessions',
+    icon: FolderKanban,
+    phase: 'Workspace',
+    statusText: 'Temporary session history — your original videos stay private.',
+  },
+]
+
+function detectAspect(w: number, h: number): string {
+  if (!w || !h) return 'Unknown'
+  const r = w / h
+  if (Math.abs(r - 9 / 16) < 0.08) return '9:16 (Reels / Shorts)'
+  if (Math.abs(r - 16 / 9) < 0.08) return '16:9 (YouTube)'
+  if (Math.abs(r - 1) < 0.08) return '1:1 (Square)'
+  if (Math.abs(r - 4 / 5) < 0.08) return '4:5 (Instagram)'
+  return `${w}×${h}`
+}
+
+export default function App() {
+  const [media, setMedia] = useState<LocalMediaInfo | null>(null)
+  const [view, setView] = useState<'dashboard' | 'captions'>('dashboard')
+  const [selectedTool, setSelectedTool] = useState<ToolItem | null>(null)
+
+  const handleDirectFile = (file: File) => {
+    if (media?.url) URL.revokeObjectURL(media.url)
+    const url = URL.createObjectURL(file)
+    const v = document.createElement('video')
+    v.preload = 'metadata'
+    v.src = url
+    v.onloadedmetadata = () => {
+      setMedia({
+        file,
+        url,
+        name: file.name,
+        sizeMB: (file.size / (1024 * 1024)).toFixed(2),
+        width: v.videoWidth,
+        height: v.videoHeight,
+        duration: v.duration,
+        aspectLabel: detectAspect(v.videoWidth, v.videoHeight),
+      })
+    }
+  }
+
+  const openTool = (tool: ToolItem) => {
+    if (tool.id === 'captions') {
+      setView('captions')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+    setSelectedTool(tool)
+  }
+
+  const scrollToUpload = () => {
+    setView('dashboard')
+    setTimeout(() => {
+      document.getElementById('upload-workspace')?.scrollIntoView({ behavior: 'smooth' })
+    }, 50)
+  }
+
+  return (
+    <div className="min-h-screen bg-studio-bg pb-24 text-white lg:pb-12">
+      {/* Top Header */}
+      <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-bg/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+          <button
+            onClick={() => setView('dashboard')}
+            className="flex items-center gap-3 text-left"
+          >
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-studio-neon to-studio-cyan text-lg font-black text-studio-bg shadow-[0_0_20px_-4px_rgba(34,255,136,0.55)]">
+              S
+            </div>
+            <div>
+              <h1 className="text-sm font-extrabold tracking-tight text-white sm:text-base">
+                Signature Studio
+              </h1>
+              <p className="text-[11px] font-semibold tracking-wide text-studio-cyan">
+                Create. Caption. Inspire.
+              </p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <span className="hidden rounded-full border border-studio-border bg-studio-surface px-3 py-1 text-xs font-medium text-studio-muted sm:inline-block">
+              Free Plan · Guest Mode
+            </span>
+            <button
+              onClick={() =>
+                setSelectedTool({
+                  id: 'pro',
+                  name: 'Signature Studio Pro',
+                  desc: 'Subscription system arrives in Phase 5',
+                  icon: Crown,
+                  phase: 'Phase 5',
+                  statusText:
+                    'Right now everything in Phase 1–4 is 100% free & self-contained. Admin-configurable Pro plans & Razorpay will be wired in Phase 5.',
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-studio-neon to-studio-cyan px-3.5 py-2 text-xs font-extrabold text-studio-bg shadow-[0_0_20px_-4px_rgba(0,229,255,0.4)] transition hover:brightness-110"
+            >
+              <Crown className="h-3.5 w-3.5" />
+              Upgrade Pro
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {view === 'captions' ? (
+        <AutoCaptionStudio
+          media={media}
+          onSelectNewMedia={handleDirectFile}
+          onBack={() => setView('dashboard')}
+        />
+      ) : (
+        <main className="mx-auto max-w-7xl space-y-6 px-4 pt-5 sm:px-6">
+          {/* Welcome Hero + Account Status */}
+          <section className="grid gap-4 lg:grid-cols-3">
+            <div className="relative overflow-hidden rounded-2xl border border-studio-border bg-gradient-to-br from-studio-surface via-studio-surface to-studio-elevated p-5 sm:p-6 lg:col-span-2">
+              <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-studio-neon/10 blur-3xl" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-studio-neon/30 bg-studio-neon/10 px-3 py-1 text-[11px] font-bold text-studio-neon">
+                <Sparkles className="h-3 w-3" />
+                AI Video & Caption Creator
+              </span>
+              <h2 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Viral Auto Captions & Kinetic Video — Built Free.
+              </h2>
+              <p className="mt-2 max-w-xl text-xs leading-relaxed text-studio-muted sm:text-sm">
+                Designed for Reels, Shorts & YouTube creators in Gujarati, Hindi, and English.
+                Upload a clip below and generate animated word-by-word captions right in your browser.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button
+                  onClick={() => setView('captions')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-studio-neon px-4 py-2.5 text-sm font-extrabold text-studio-bg shadow-[0_0_24px_-4px_rgba(34,255,136,0.45)] transition hover:brightness-110"
+                >
+                  <Subtitles className="h-4 w-4" />
+                  Launch Auto Captions
+                </button>
+                <button
+                  onClick={scrollToUpload}
+                  className="inline-flex items-center gap-2 rounded-xl border border-studio-border bg-studio-bg/60 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-studio-cyan/60"
+                >
+                  <Plus className="h-4 w-4 text-studio-cyan" />
+                  Quick Upload
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col justify-between rounded-2xl border border-studio-border bg-studio-surface p-5">
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-studio-muted">
+                    Workspace Status
+                  </span>
+                  <span className="rounded-md bg-studio-elevated px-2 py-0.5 text-[11px] font-bold text-studio-neon">
+                    Phase 2 Live
+                  </span>
+                </div>
+                <p className="mt-3 text-2xl font-extrabold text-white">Free Tier</p>
+                <p className="mt-1 text-xs text-studio-muted">
+                  {media ? `1 active temporary clip (${media.sizeMB} MB)` : 'No temporary video loaded'}
+                </p>
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-studio-bg">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-studio-neon to-studio-cyan transition-all"
+                    style={{ width: media ? '45%' : '12%' }}
+                  />
+                </div>
+              </div>
+              <div className="mt-4 flex items-center gap-2 text-[11px] text-studio-muted">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-studio-cyan" />
+                <span>Whisper AI runs locally · ₹0 API costs</span>
+              </div>
+            </div>
+          </section>
+
+          {/* Live Video Upload & Preview */}
+          <VideoWorkspace
+            media={media}
+            onMediaReady={setMedia}
+            onOpenCaptions={() => setView('captions')}
+          />
+
+          {/* 10 Main Studio Tools */}
+          <section>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-bold text-white sm:text-lg">AI Creator Suite</h2>
+              <span className="text-xs text-studio-muted">10 Modular Tools</span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+              {STUDIO_TOOLS.map((tool) => {
+                const Icon = tool.icon
+                return (
+                  <button
+                    key={tool.id}
+                    onClick={() => openTool(tool)}
+                    className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition ${
+                      tool.featured
+                        ? 'border-studio-neon/70 bg-studio-elevated/80 shadow-[0_0_24px_-8px_rgba(34,255,136,0.4)] hover:border-studio-neon'
+                        : 'border-studio-border bg-studio-surface hover:border-studio-cyan/50 hover:bg-studio-elevated/60'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div
+                          className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                            tool.featured
+                              ? 'bg-studio-neon text-studio-bg'
+                              : 'bg-studio-bg text-studio-cyan group-hover:bg-studio-cyan/15'
+                          }`}
+                        >
+                          <Icon className="h-5 w-5" />
+                        </div>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+                            tool.featured
+                              ? 'border-studio-neon/40 bg-studio-neon/15 text-studio-neon'
+                              : 'border-studio-border bg-studio-bg text-studio-muted'
+                          }`}
+                        >
+                          {tool.phase}
+                        </span>
+                      </div>
+                      <h3 className="mt-3.5 text-sm font-bold text-white">{tool.name}</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-studio-muted">{tool.desc}</p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        </main>
+      )}
+
+      {/* Tool Detail Modal */}
+      {selectedTool && (
+        <div
+          onClick={() => setSelectedTool(null)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 backdrop-blur-sm sm:items-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-studio-border bg-studio-surface p-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-studio-neon/15 text-studio-neon">
+                  <selectedTool.icon className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">{selectedTool.name}</h3>
+                  <span className="text-xs font-semibold text-studio-cyan">
+                    {selectedTool.phase}
+                  </span>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedTool(null)}
+                className="rounded-lg p-1 text-studio-muted hover:bg-studio-elevated hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mt-4 text-sm leading-relaxed text-studio-muted">
+              {selectedTool.statusText}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setSelectedTool(null)}
+                className="rounded-xl bg-studio-elevated px-4 py-2 text-xs font-bold text-white hover:bg-studio-border"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-studio-border bg-studio-surface/95 px-2 py-2 backdrop-blur-md lg:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-1 text-center text-[11px] font-semibold">
+          <button
+            onClick={() => setView('dashboard')}
+            className={`flex flex-col items-center gap-1 rounded-xl py-1 ${
+              view === 'dashboard' ? 'text-studio-neon' : 'text-studio-muted'
+            }`}
+          >
+            <Home className="h-5 w-5" />
+            Home
+          </button>
+          <button
+            onClick={() => setView('captions')}
+            className={`flex flex-col items-center gap-1 rounded-xl py-1 ${
+              view === 'captions' ? 'text-studio-neon' : 'text-studio-muted'
+            }`}
+          >
+            <Subtitles className="h-5 w-5" />
+            Captions
+          </button>
+          <button
+            onClick={scrollToUpload}
+            className="flex flex-col items-center gap-1 rounded-xl py-1 text-studio-muted"
+          >
+            <Sparkles className="h-5 w-5" />
+            Tools
+          </button>
+          <button
+            onClick={() => setSelectedTool(STUDIO_TOOLS[9])}
+            className="flex flex-col items-center gap-1 rounded-xl py-1 text-studio-muted"
+          >
+            <FolderKanban className="h-5 w-5" />
+            Projects
+          </button>
+        </div>
+      </nav>
+    </div>
+  )
+}

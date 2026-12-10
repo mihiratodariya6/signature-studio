@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+@theme {
+  --color-studio-bg: #080d10;
+  --color-studio-surface: #0d1a20;
+  --color-studio-elevated: #12262f;
+  --color-studio-border: #1d3a45;
+  --color-studio-neon: #22ff88;
+  --color-studio-cyan: #00e5ff;
+  --color-studio-muted: #8aa5b0;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Gujarati", "Noto Sans Devanagari", system-ui, sans-serif;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: #080d10;
+  color: #ffffff;
+}
