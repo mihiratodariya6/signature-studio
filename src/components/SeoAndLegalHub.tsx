@@ -119,7 +119,10 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({
       name: leadName.trim() || 'Creator',
       contact: cleanContact,
       niche: leadNiche,
-      source: 'Signature Studio Web',
+      source: 'Signature Studio Creator Waitlist',
+      _subject: `New Signature Studio Lead: ${leadName.trim() || 'Creator'}`,
+      _template: 'table',
+      _captcha: 'false',
       submittedAt: new Date().toISOString(),
     }
 
@@ -128,13 +131,18 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({
       const prevList = prevRaw ? (JSON.parse(prevRaw) as unknown[]) : []
       localStorage.setItem('sig_studio_leads_v1', JSON.stringify([...prevList, payload]))
 
-      const webhookUrl = (import.meta.env.VITE_LEAD_WEBHOOK_URL as string | undefined)?.trim()
-      if (webhookUrl) {
-        await fetch(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(payload),
-        })
+      const endpoint =
+        (import.meta.env.VITE_LEAD_WEBHOOK_URL as string | undefined)?.trim() ||
+        'https://formsubmit.co/ajax/signaturestudio7006@gmail.com'
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+      })
+
+      if (!res.ok) {
+        throw new Error('Lead submission failed.')
       }
 
       setLeadSuccess(
@@ -143,9 +151,7 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({
       setLeadName('')
       setLeadContact('')
     } catch {
-      setLeadSuccess(
-        'Saved your early-access request! You will be notified for upcoming tools & Pro creator packs.'
-      )
+      setLeadError('Could not submit right now. Please try again in a moment.')
     } finally {
       setLeadSubmitting(false)
     }

@@ -50,10 +50,17 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
   const [contactMsg, setContactMsg] = useState('')
   const [contactSubmitting, setContactSubmitting] = useState(false)
   const [contactSent, setContactSent] = useState(false)
+  const [contactError, setContactError] = useState<string | null>(null)
 
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setContactError(null)
     setContactSubmitting(true)
+
+    const endpoint =
+      (import.meta.env.VITE_LEAD_WEBHOOK_URL as string | undefined)?.trim() ||
+      'https://formsubmit.co/ajax/signaturestudio7006@gmail.com'
+
     const payload = {
       name: contactName.trim() || 'Visitor',
       email: contactEmail.trim(),
@@ -61,23 +68,29 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
       message: contactMsg.trim(),
       source: 'Signature Studio Contact Page',
       submittedAt: new Date().toISOString(),
+      _subject: `Signature Studio Contact: ${contactTopic}`,
+      _replyto: contactEmail.trim(),
+      _template: 'table',
+      _captcha: 'false',
     }
 
     try {
-      const webhookUrl = (import.meta.env.VITE_LEAD_WEBHOOK_URL as string | undefined)?.trim()
-      if (webhookUrl) {
-        await fetch(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(payload),
-        })
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!res.ok) {
+        throw new Error('Could not send message right now.')
       }
       setContactSent(true)
       setContactName('')
       setContactEmail('')
       setContactMsg('')
     } catch {
-      setContactSent(true)
+      setContactError(
+        'Message send failed. Please email us directly at signaturestudio7006@gmail.com'
+      )
     } finally {
       setContactSubmitting(false)
     }
@@ -498,9 +511,12 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
                 Personal Data Protection (DPDP) framework and global privacy standards, you may
                 request access to, correction of, or deletion of any contact information you
                 submitted to us by emailing{' '}
-                <span className="font-mono font-bold text-studio-neon">
-                  support@signaturestudio.in
-                </span>
+                <a
+                  href="mailto:signaturestudio7006@gmail.com"
+                  className="font-mono font-bold text-studio-neon hover:underline"
+                >
+                  signaturestudio7006@gmail.com
+                </a>
                 . We may update this Privacy Policy periodically; any updates will be reflected by
                 the effective date at the top of this page.
               </p>
@@ -696,9 +712,12 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
                 <span className="block text-[10px] font-bold uppercase text-studio-muted">
                   Official Support Email
                 </span>
-                <span className="mt-0.5 block font-mono text-sm font-bold text-studio-neon">
-                  support@signaturestudio.in
-                </span>
+                <a
+                  href="mailto:signaturestudio7006@gmail.com"
+                  className="mt-0.5 block font-mono text-sm font-bold text-studio-neon hover:underline"
+                >
+                  signaturestudio7006@gmail.com
+                </a>
               </div>
               <div>
                 <span className="block text-[10px] font-bold uppercase text-studio-muted">
@@ -802,6 +821,10 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
                     className="w-full resize-none rounded-xl border border-studio-border bg-studio-bg p-3 text-white outline-none focus:border-studio-neon"
                   />
                 </div>
+
+                {contactError && (
+                  <p className="text-[11px] font-semibold text-red-400">{contactError}</p>
+                )}
 
                 <button
                   type="submit"
