@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Film,
   Image as ImageIcon,
   Layers,
   LayoutTemplate,
-  Loader2,
+  Mic,
+  Music,
   Palette,
   Shapes,
   Sliders,
@@ -14,7 +14,12 @@ import {
   Wand2,
   X,
 } from 'lucide-react'
-import { DEFAULT_LAYER_ANIMATION, type KeyframePoint, type LayerAnimationConfig } from '../../types/animation'
+import {
+  DEFAULT_LAYER_ANIMATION,
+  type KeyframePoint,
+  type LayerAnimationConfig,
+  type WordTimestamp,
+} from '../../types/animation'
 import {
   DEFAULT_BACKGROUND,
   DEFAULT_SCENE_VFX,
@@ -31,22 +36,38 @@ import {
   type TypographyPreset,
   type TypographyProject,
 } from '../../types/typography'
+import type { AudioTrackClip, AudioTrackRole } from '../../types/voice'
 import {
   STUDIO_FONTS,
   ensureFontLoaded,
   filterStudioFonts,
   uploadCustomFontFile,
 } from '../../services/typography/fontService'
-import { renderTypographyScene } from '../../engines/typography/canvasRenderer'
+import {
+  MultiTrackAudioEngine,
+  encodeAudioBufferToWavBlob,
+  splitAudioClipAtTime,
+} from '../../services/typography/audioService'
+import {
+  alignWordsToAudioOnsets,
+  estimateWordTimestamps,
+} from '../../services/typography/alignmentService'
+import { saveProjectToDb } from '../../services/typography/projectService'
+import type { MediaElementLookup } from '../../engines/typography/exportEngine'
 import type { FontCategory } from '../../types/captions'
 import { TypographyToolbar } from './TypographyToolbar'
 import { TypographyCanvas } from './TypographyCanvas'
 import { TextLayerEditor } from './TextLayerEditor'
 import { TemplatePanel } from './TemplatePanel'
 import { MediaPanel } from './MediaPanel'
+import { AudioPanel } from './AudioPanel'
+import { VoicePanel } from './VoicePanel'
+import { TimelineEditor } from './TimelineEditor'
 import { PropertiesPanel } from './PropertiesPanel'
 import { EffectsPanel } from './EffectsPanel'
 import { AnimationPanel } from './AnimationPanel'
+import { ProjectManagerModal } from './ProjectManagerModal'
+import { ExportModal } from './ExportModal'
 
 interface TypographyStudioProps {
   onBack: () => void
@@ -61,10 +82,10 @@ type LeftTab =
   | 'backgrounds'
   | 'shapes'
   | 'media'
+  | 'audio'
+  | 'voice'
 
 type RightTab = 'properties' | 'effects' | 'animation'
-
-type MediaElementMap = Map<string, HTMLImageElement | HTMLVideoElement>
 
 const LOCAL_DRAFT_KEY = 'sig_studio_typography_active_draft_v1'
 
@@ -202,7 +223,8 @@ function loadSavedDraftProject(): TypographyProject {
     if (!raw) return createInitialProject()
     const parsed = JSON.parse(raw) as TypographyProject
     if (parsed && parsed.schemaVersion === 1 && Array.isArray(parsed.layers)) {
-      return parsed
+      const safeAudio = (parsed.audioTracks || []).filter((t) => !t.src.startsWith('blob:'))
+      return { ...parsed, audioTracks: safeAudio }
     }
   } catch {
     // Fallback to clean project
@@ -225,6 +247,7 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(
     () => project.layers[project.layers.length - 1]?.id ?? null
   )
+  const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null)
   const [leftTab, setLeftTab] = useState<LeftTab>('templates')
   const [rightTab, setRightTab] = useState<RightTab>('properties')
   const [fontCategory, setFontCategory] = useState<FontCategory>('all')
@@ -234,16 +257,32 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
   const [isPlaying, setIsPlaying] = useState(false)
   const [isPreviewOnly, setIsPreviewOnly] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved'>('idle')
+  const [showProjectsModal, setShowProjectsModal] = useState(false)
   const [showSettingsModal, setShowSettingsModal] = useState(false)
   const [showExportModal, setShowExportModal] = useState(false)
-  const [isExporting, setIsExporting] = useState(false)
-  const [exportProgress, setExportProgress] = useState(0)
-  const [exportNotice, setExportNotice] = useState<string | null>(null)
+  const [isMixingWav, setIsMixingWav] = useState(false)
 
   const currentTimeRef = useRef<number>(0.8)
-  const mediaElementsRef = useRef<MediaElementMap>(new Map())
-  const cancelExportRef = useRef(false)
+  const mediaElementsRef = useRef<MediaElementLookup>(new Map())
+  const audioEngineRef = useRef<MultiTrackAudioEngine>(new MultiTrackAudioEngine())
   const fontFileInputRef = useRef<HTMLInputElement>(null)
+
+  // Clean up Web Audio resources on unmount
+  useEffect(() => {
+    const engine = audioEngineRef.current
+    return () => {
+      void engine.dispose()
+    }
+  }, [])
+
+  // Sync multi-track audio playback with play/pause state
+  useEffect(() => {
+    if (isPlaying) {
+      void audioEngineRef.current.playFrom(project.audioTracks, currentTimeRef.current)
+    } else {
+      audioEngineRef.current.stop()
+    }
+  }, [isPlaying, project.audioTracks])
 
   const commitProject = useCallback(
     (updater: (prev: TypographyProject) => TypographyProject) => {
@@ -284,22 +323,22 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
   const handleSaveProject = useCallback(() => {
     try {
       localStorage.setItem(LOCAL_DRAFT_KEY, JSON.stringify(project))
-      setSaveStatus('saved')
     } catch {
-      // Storage quota fallback
+      // Ignore quota fallback
     }
+    void saveProjectToDb(project).then(() => setSaveStatus('saved'))
   }, [project])
 
-  // Auto-save smoothly on edits
+  // Auto-save smoothly to both quick draft & IndexedDB
   useEffect(() => {
     const id = window.setTimeout(() => {
       try {
         localStorage.setItem(LOCAL_DRAFT_KEY, JSON.stringify(project))
-        setSaveStatus('saved')
       } catch {
         // Ignore storage limits
       }
-    }, 800)
+      void saveProjectToDb(project).then(() => setSaveStatus('saved'))
+    }, 900)
     return () => window.clearTimeout(id)
   }, [project])
 
@@ -359,6 +398,36 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
     [commitProject]
   )
 
+  const handleSeek = useCallback(
+    (t: number) => {
+      currentTimeRef.current = t
+      if (isPlaying) {
+        void audioEngineRef.current.playFrom(project.audioTracks, t)
+      }
+    },
+    [isPlaying, project.audioTracks]
+  )
+
+  const handleCreateNewProject = () => {
+    setIsPlaying(false)
+    audioEngineRef.current.stop()
+    const fresh = createInitialProject()
+    setHistory({ past: [], present: fresh, future: [] })
+    setSelectedLayerId(fresh.layers[fresh.layers.length - 1]?.id ?? null)
+    setSelectedAudioId(null)
+    currentTimeRef.current = 0.8
+    void saveProjectToDb(fresh)
+  }
+
+  const handleLoadProject = (loaded: TypographyProject) => {
+    setIsPlaying(false)
+    audioEngineRef.current.stop()
+    setHistory({ past: [], present: loaded, future: [] })
+    setSelectedLayerId(loaded.layers[loaded.layers.length - 1]?.id ?? null)
+    setSelectedAudioId(null)
+    currentTimeRef.current = 0
+  }
+
   const handleDuplicateLayer = (id: string) => {
     const orig = project.layers.find((l) => l.id === id)
     if (!orig) return
@@ -380,6 +449,192 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
       layers: p.layers.filter((l) => l.id !== id),
     }))
     if (selectedLayerId === id) setSelectedLayerId(null)
+  }
+
+  const handleSplitLayer = (id: string, splitTime: number) => {
+    const target = project.layers.find((l) => l.id === id)
+    if (!target || target.locked) return
+    if (splitTime <= target.startTime + 0.15 || splitTime >= target.endTime - 0.15) return
+
+    const splitLocal = splitTime - target.startTime
+    const leftKfs = target.keyframes.filter((k) => k.time <= splitLocal)
+    const rightKfs = target.keyframes
+      .filter((k) => k.time >= splitLocal)
+      .map((k) => ({ ...k, id: `${k.id}-r`, time: Number((k.time - splitLocal).toFixed(2)) }))
+
+    const rightClone = {
+      ...(JSON.parse(JSON.stringify(target)) as StudioLayer),
+      id: `layer-${Date.now()}`,
+      name: `${target.name} (2)`,
+      startTime: Number(splitTime.toFixed(2)),
+      keyframes: rightKfs,
+      zIndex: target.zIndex + 1,
+    }
+
+    commitProject((prev) => ({
+      ...prev,
+      layers: [
+        ...prev.layers.map((l) =>
+          l.id === id
+            ? ({ ...l, endTime: Number(splitTime.toFixed(2)), keyframes: leftKfs } as StudioLayer)
+            : l
+        ),
+        rightClone,
+      ],
+    }))
+    setSelectedLayerId(rightClone.id)
+  }
+
+  // Audio Handlers
+  const handleImportAudioFile = async (file: File, role: AudioTrackRole) => {
+    const { clip } = await audioEngineRef.current.createClipFromBlob(
+      file,
+      file.name.replace(/\.[^.]+$/, ''),
+      role,
+      currentTimeRef.current
+    )
+    commitProject((prev) => {
+      const clipEnd = clip.startTime + (clip.trimEnd - clip.trimStart)
+      return {
+        ...prev,
+        duration: Math.max(prev.duration, Math.min(120, Math.ceil(clipEnd))),
+        audioTracks: [...prev.audioTracks, clip],
+      }
+    })
+    setSelectedAudioId(clip.id)
+  }
+
+  const handleAddRecordedVoice = async (
+    blob: Blob,
+    name: string,
+    startTime: number
+  ): Promise<AudioTrackClip | null> => {
+    const { clip } = await audioEngineRef.current.createClipFromBlob(blob, name, 'voice', startTime)
+    commitProject((prev) => {
+      const clipEnd = clip.startTime + (clip.trimEnd - clip.trimStart)
+      return {
+        ...prev,
+        duration: Math.max(prev.duration, Math.min(120, Math.ceil(clipEnd))),
+        audioTracks: [...prev.audioTracks, clip],
+      }
+    })
+    setSelectedAudioId(clip.id)
+    return clip
+  }
+
+  const handleUpdateAudioTrack = (id: string, patch: Partial<AudioTrackClip>) => {
+    commitProject((prev) => ({
+      ...prev,
+      audioTracks: prev.audioTracks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    }))
+  }
+
+  const handleSplitAudioTrack = (id: string, splitTime: number) => {
+    const target = project.audioTracks.find((t) => t.id === id)
+    if (!target || target.locked) return
+    const split = splitAudioClipAtTime(target, splitTime)
+    if (!split) return
+    const [left, right] = split
+    commitProject((prev) => ({
+      ...prev,
+      audioTracks: prev.audioTracks.flatMap((t) => (t.id === id ? [left, right] : [t])),
+    }))
+    setSelectedAudioId(right.id)
+  }
+
+  const handleDeleteAudioTrack = (id: string) => {
+    commitProject((prev) => ({
+      ...prev,
+      audioTracks: prev.audioTracks.filter((t) => t.id !== id),
+    }))
+    if (selectedAudioId === id) setSelectedAudioId(null)
+  }
+
+  const handleDownloadWavMix = async () => {
+    if (!project.audioTracks.length) return
+    setIsMixingWav(true)
+    try {
+      const mixed = await audioEngineRef.current.mixTracksToAudioBuffer(
+        project.audioTracks,
+        project.duration
+      )
+      if (!mixed) return
+      const wavBlob = encodeAudioBufferToWavBlob(mixed)
+      const url = URL.createObjectURL(wavBlob)
+      const a = document.createElement('a')
+      const slug = project.name.replace(/[^\w-]+/g, '-').toLowerCase() || 'typography'
+      a.href = url
+      a.download = `${slug}-signaturestudio.wav`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } finally {
+      setIsMixingWav(false)
+    }
+  }
+
+  // Voice-Synced Typography Handlers
+  const handleSyncTextToAudio = async (textLayerId: string, audioClipId: string) => {
+    const textLayer = project.layers.find(
+      (l): l is TextLayer => l.id === textLayerId && l.kind === 'text'
+    )
+    const audioClip = project.audioTracks.find((a) => a.id === audioClipId)
+    if (!textLayer || !audioClip) return
+
+    let buffer = audioEngineRef.current.getCachedBuffer(audioClip.src)
+    if (!buffer) {
+      const decoded = await audioEngineRef.current.decodeFromUrl(audioClip.src)
+      buffer = decoded.buffer
+    }
+
+    const timestamps = alignWordsToAudioOnsets(
+      textLayer.text,
+      buffer,
+      audioClip.trimStart,
+      audioClip.trimEnd
+    )
+    const clipDur = Math.max(0.4, audioClip.trimEnd - audioClip.trimStart)
+
+    updateLayerById(textLayerId, (prev) =>
+      prev.kind === 'text'
+        ? {
+            ...prev,
+            startTime: audioClip.startTime,
+            endTime: Number(Math.min(project.duration, audioClip.startTime + clipDur).toFixed(2)),
+            wordTimestamps: timestamps,
+            animation: {
+              ...prev.animation,
+              karaoke: { ...prev.animation.karaoke, enabled: true },
+            },
+          }
+        : prev
+    )
+  }
+
+  const handleEstimateTextTiming = (textLayerId: string) => {
+    const textLayer = project.layers.find(
+      (l): l is TextLayer => l.id === textLayerId && l.kind === 'text'
+    )
+    if (!textLayer) return
+    const dur = Math.max(0.4, textLayer.endTime - textLayer.startTime)
+    const timestamps = estimateWordTimestamps(textLayer.text, dur, 0)
+    updateLayerById(textLayerId, (prev) =>
+      prev.kind === 'text'
+        ? {
+            ...prev,
+            wordTimestamps: timestamps,
+            animation: {
+              ...prev.animation,
+              karaoke: { ...prev.animation.karaoke, enabled: true },
+            },
+          }
+        : prev
+    )
+  }
+
+  const handleUpdateWordTimestamps = (textLayerId: string, timestamps: WordTimestamp[]) => {
+    updateLayerById(textLayerId, (prev) =>
+      prev.kind === 'text' ? { ...prev, wordTimestamps: timestamps } : prev
+    )
   }
 
   const applyFontToActiveText = (fontValue: string) => {
@@ -606,129 +861,6 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
     })
   }
 
-  const handleExportPng = () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = project.width
-    canvas.height = project.height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    renderTypographyScene(ctx, project, currentTimeRef.current, {
-      showTransparentCheckerboard: false,
-      selectedLayerId: null,
-      mediaElements: mediaElementsRef.current,
-    })
-
-    canvas.toBlob((blob) => {
-      if (!blob) return
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      const slug = project.name.replace(/[^\w-]+/g, '-').toLowerCase() || 'typography'
-      a.href = url
-      a.download = `${slug}-signaturestudio.png`
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      setExportNotice(`Exported ${project.width}×${project.height} PNG!`)
-    }, 'image/png')
-  }
-
-  const handleExportVideo = async () => {
-    if (typeof MediaRecorder === 'undefined') {
-      setExportNotice('Browser MediaRecorder is not supported on this device.')
-      return
-    }
-    setExportNotice(null)
-    setIsPlaying(false)
-    cancelExportRef.current = false
-    setIsExporting(true)
-    setExportProgress(1)
-
-    const canvas = document.createElement('canvas')
-    canvas.width = project.width
-    canvas.height = project.height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) {
-      setIsExporting(false)
-      return
-    }
-
-    let stream: MediaStream | null = null
-    let rafId = 0
-
-    try {
-      stream = canvas.captureStream(project.fps)
-      const candidates = [
-        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-        'video/mp4',
-        'video/webm;codecs=vp9',
-        'video/webm;codecs=vp8',
-        'video/webm',
-      ]
-      const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
-      const recorder = new MediaRecorder(
-        stream,
-        mimeType ? { mimeType, videoBitsPerSecond: 6_000_000 } : undefined
-      )
-
-      const chunks: BlobPart[] = []
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data)
-      }
-
-      const done = new Promise<void>((resolve) => {
-        recorder.onstop = () => {
-          if (!cancelExportRef.current && chunks.length > 0) {
-            const ext = mimeType.includes('mp4') ? 'mp4' : 'webm'
-            const blob = new Blob(chunks, { type: mimeType || 'video/webm' })
-            const url = URL.createObjectURL(blob)
-            const a = document.createElement('a')
-            const slug = project.name.replace(/[^\w-]+/g, '-').toLowerCase() || 'typography'
-            a.href = url
-            a.download = `${slug}-signaturestudio.${ext}`
-            a.click()
-            setTimeout(() => URL.revokeObjectURL(url), 1000)
-            setExportNotice(`Exported ${project.width}×${project.height} ${ext.toUpperCase()} video!`)
-          }
-          resolve()
-        }
-      })
-
-      recorder.start(200)
-      const startPerf = performance.now()
-      const drawNext = (now: number) => {
-        if (cancelExportRef.current) {
-          if (recorder.state !== 'inactive') recorder.stop()
-          return
-        }
-        const elapsed = (now - startPerf) / 1000
-        if (elapsed >= project.duration) {
-          renderTypographyScene(ctx, project, project.duration - 0.01, {
-            showTransparentCheckerboard: false,
-            selectedLayerId: null,
-            mediaElements: mediaElementsRef.current,
-          })
-          setExportProgress(100)
-          if (recorder.state !== 'inactive') recorder.stop()
-          return
-        }
-        renderTypographyScene(ctx, project, elapsed, {
-          showTransparentCheckerboard: false,
-          selectedLayerId: null,
-          mediaElements: mediaElementsRef.current,
-        })
-        setExportProgress(Math.min(99, Math.round((elapsed / project.duration) * 100)))
-        rafId = requestAnimationFrame(drawNext)
-      }
-
-      rafId = requestAnimationFrame(drawNext)
-      await done
-    } finally {
-      cancelAnimationFrame(rafId)
-      stream?.getTracks().forEach((tr) => tr.stop())
-      setIsExporting(false)
-    }
-  }
-
   const LEFT_NAV: Array<{ id: LeftTab; label: string; Icon: typeof Type }> = [
     { id: 'text', label: 'Text', Icon: Type },
     { id: 'fonts', label: 'Fonts', Icon: Sliders },
@@ -738,6 +870,8 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
     { id: 'backgrounds', label: 'BG', Icon: Palette },
     { id: 'shapes', label: 'Shapes', Icon: Shapes },
     { id: 'media', label: 'Media', Icon: ImageIcon },
+    { id: 'audio', label: 'Audio', Icon: Music },
+    { id: 'voice', label: 'Voice', Icon: Mic },
   ]
 
   return (
@@ -754,7 +888,7 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
         saveStatus={saveStatus}
         isPreviewOnly={isPreviewOnly}
         onTogglePreviewOnly={() => setIsPreviewOnly((v) => !v)}
-        onOpenProjects={() => setShowSettingsModal(true)}
+        onOpenProjects={() => setShowProjectsModal(true)}
         onOpenExport={() => setShowExportModal(true)}
         onOpenSettings={() => setShowSettingsModal(true)}
       />
@@ -784,7 +918,7 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
             </div>
 
             {/* Panel Body */}
-            <div className="max-h-[42vh] flex-1 overflow-y-auto p-3 lg:max-h-[calc(100dvh-120px)]">
+            <div className="max-h-[42vh] flex-1 overflow-y-auto p-3 lg:max-h-[calc(100dvh-280px)]">
               {leftTab === 'text' && (
                 <TextLayerEditor
                   layers={project.layers}
@@ -968,6 +1102,34 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
                   onAddMediaLayer={handleAddMediaLayer}
                 />
               )}
+
+              {leftTab === 'audio' && (
+                <AudioPanel
+                  audioTracks={project.audioTracks}
+                  selectedAudioId={selectedAudioId}
+                  currentTime={currentTimeRef.current}
+                  projectDuration={project.duration}
+                  onSelectAudio={setSelectedAudioId}
+                  onImportAudioFile={handleImportAudioFile}
+                  onUpdateAudioTrack={handleUpdateAudioTrack}
+                  onSplitAudioTrack={handleSplitAudioTrack}
+                  onDeleteAudioTrack={handleDeleteAudioTrack}
+                  onDownloadWavMix={handleDownloadWavMix}
+                  isMixingWav={isMixingWav}
+                />
+              )}
+
+              {leftTab === 'voice' && (
+                <VoicePanel
+                  selectedTextLayer={selectedTextLayer}
+                  audioTracks={project.audioTracks}
+                  currentTime={currentTimeRef.current}
+                  onAddRecordedVoice={handleAddRecordedVoice}
+                  onSyncTextToAudio={handleSyncTextToAudio}
+                  onEstimateTextTiming={handleEstimateTextTiming}
+                  onUpdateWordTimestamps={handleUpdateWordTimestamps}
+                />
+              )}
             </div>
           </aside>
         )}
@@ -984,9 +1146,7 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
             currentTimeRef={currentTimeRef}
             isPlaying={isPlaying}
             onTogglePlay={() => setIsPlaying((p) => !p)}
-            onSeek={(t) => {
-              currentTimeRef.current = t
-            }}
+            onSeek={handleSeek}
             isPreviewOnly={isPreviewOnly}
             mediaElementsRef={mediaElementsRef}
           />
@@ -1018,7 +1178,7 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
               ))}
             </div>
 
-            <div className="max-h-[48vh] flex-1 overflow-y-auto p-3 lg:max-h-[calc(100dvh-120px)]">
+            <div className="max-h-[48vh] flex-1 overflow-y-auto p-3 lg:max-h-[calc(100dvh-280px)]">
               {rightTab === 'properties' && (
                 <PropertiesPanel
                   layer={selectedLayer}
@@ -1071,6 +1231,61 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
           </aside>
         )}
       </div>
+
+      {/* BOTTOM: Professional Multi-Track Timeline */}
+      {!isPreviewOnly && (
+        <TimelineEditor
+          project={project}
+          selectedLayerId={selectedLayerId}
+          selectedAudioId={selectedAudioId}
+          currentTimeRef={currentTimeRef}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          onSeek={handleSeek}
+          onSelectLayer={setSelectedLayerId}
+          onSelectAudio={setSelectedAudioId}
+          onUpdateLayerTiming={(id, startTime, endTime) =>
+            updateLayerById(id, (prev) => ({ ...prev, startTime, endTime }) as StudioLayer)
+          }
+          onSplitLayer={handleSplitLayer}
+          onToggleLayerVisible={(id) =>
+            updateLayerById(id, (l) => ({ ...l, visible: !l.visible }))
+          }
+          onToggleLayerLock={(id) => updateLayerById(id, (l) => ({ ...l, locked: !l.locked }))}
+          onDeleteLayer={handleDeleteLayer}
+          onUpdateAudioTiming={handleUpdateAudioTrack}
+          onSplitAudio={handleSplitAudioTrack}
+          onToggleAudioMute={(id) => {
+            const target = project.audioTracks.find((a) => a.id === id)
+            if (target) handleUpdateAudioTrack(id, { muted: !target.muted })
+          }}
+          onDeleteAudio={handleDeleteAudioTrack}
+          onUpdateDuration={(duration) => commitProject((p) => ({ ...p, duration }))}
+        />
+      )}
+
+      {/* IndexedDB Project Manager Modal */}
+      <ProjectManagerModal
+        isOpen={showProjectsModal}
+        currentProject={project}
+        onClose={() => setShowProjectsModal(false)}
+        onCreateNewProject={handleCreateNewProject}
+        onLoadProject={handleLoadProject}
+      />
+
+      {/* Pro Multi-Format Export Modal */}
+      <ExportModal
+        isOpen={showExportModal}
+        project={project}
+        currentTimeRef={currentTimeRef}
+        audioEngineRef={audioEngineRef}
+        mediaElementsRef={mediaElementsRef}
+        onClose={() => setShowExportModal(false)}
+        onPausePlayback={() => {
+          setIsPlaying(false)
+          audioEngineRef.current.stop()
+        }}
+      />
 
       {/* Canvas & Project Settings Modal */}
       {showSettingsModal && (
@@ -1169,9 +1384,7 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
               <button
                 type="button"
                 onClick={() => {
-                  const fresh = createInitialProject()
-                  setHistory({ past: [], present: fresh, future: [] })
-                  setSelectedLayerId(fresh.layers[fresh.layers.length - 1]?.id ?? null)
+                  handleCreateNewProject()
                   setShowSettingsModal(false)
                 }}
                 className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 font-bold text-red-300 hover:bg-red-500/20"
@@ -1185,86 +1398,6 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
               >
                 Done
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Export Modal (Full Multi-Format Export Engine arrives in Stage 4) */}
-      {showExportModal && (
-        <div
-          onClick={() => !isExporting && setShowExportModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-slate-800 bg-[#0D131A] p-5 text-xs shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="inline-flex items-center gap-2 text-sm font-extrabold text-white">
-                <Film className="h-4 w-4 text-emerald-400" />
-                Export Typography Design
-              </h3>
-              {!isExporting && (
-                <button
-                  type="button"
-                  onClick={() => setShowExportModal(false)}
-                  className="rounded p-1 text-slate-400 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-
-            <p className="text-[11px] text-slate-400">
-              Canvas: <strong className="text-white">{project.width}×{project.height}</strong> ·{' '}
-              {project.fps} FPS · {project.duration}s
-            </p>
-
-            {exportNotice && (
-              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[11px] font-semibold text-emerald-300">
-                {exportNotice}
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={handleExportPng}
-                className="rounded-xl border border-cyan-500/40 bg-cyan-500/10 py-3 font-extrabold text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-40"
-              >
-                Export PNG Frame
-                <span className="mt-0.5 block text-[10px] font-normal text-slate-400">
-                  {project.background.type === 'transparent' ? 'Transparent PNG' : 'Full Resolution'}
-                </span>
-              </button>
-
-              {isExporting ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    cancelExportRef.current = true
-                  }}
-                  className="flex flex-col items-center justify-center rounded-xl border border-red-500/50 bg-red-500/15 py-3 font-extrabold text-red-200"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    {exportProgress}% · Cancel
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleExportVideo}
-                  className="rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 py-3 font-extrabold text-slate-950 transition hover:brightness-110"
-                >
-                  Export Video
-                  <span className="mt-0.5 block text-[10px] font-semibold text-slate-900">
-                    MP4 / WebM
-                  </span>
-                </button>
-              )}
             </div>
           </div>
         </div>

@@ -52,6 +52,7 @@ function getViewFromPathname(pathname: string): AppView {
     case '/captions':
       return 'captions'
     case '/kinetic':
+    case '/typography':
       return 'kinetic'
     case '/script':
       return 'script'
