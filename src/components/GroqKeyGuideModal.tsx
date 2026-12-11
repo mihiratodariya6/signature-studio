@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Info,
+  ZoomIn,
 } from 'lucide-react'
 import { SHARED_DAILY_FREE_LIMIT, SHARED_MAX_CLIP_SECONDS } from '../utils/cloudTranscribe'
 
@@ -24,31 +25,45 @@ interface GroqKeyGuideModalProps {
 const GUIDE_STEPS = [
   {
     step: 1,
-    title: 'Groq Console kholo & Free Login karo',
-    desc: 'Upar na "Create Free API Key" button par click karo ane Google account thi 1-click free Sign In karo (No Credit Card needed).',
-    image: '/guide/step-1.png',
+    title: 'Groq Account Free Login karo',
+    desc: 'Upar na "Create Free API Key on Groq" button par click karo ane "Continue with Google" thi 1-click free login karo (No Credit Card).',
+    image: '/guide/step-1.jpg',
     visualHint: 'console.groq.com → Continue with Google',
   },
   {
     step: 2,
-    title: '"API Keys" → "+ Create API Key" dabavo',
-    desc: 'Upar right menu ma "API Keys" par click karo ane "+ Create API Key" button select karo.',
-    image: '/guide/step-2.png',
+    title: '"+ Create API Key" dabavo',
+    desc: 'API Keys page khule etle right side par "+ Create API Key" button par click karo.',
+    image: '/guide/step-2.jpg',
     visualHint: 'API Keys → + Create API Key',
   },
   {
     step: 3,
-    title: 'Key nu naam aapo & Copy karo',
-    desc: 'Name ma "Signature Studio" lakhi ne Submit karo. Screen par "gsk_..." thi start thati key dekhaase — ene turant Copy kari lo.',
-    image: '/guide/step-3.png',
-    visualHint: 'Name: Signature Studio → Copy gsk_xxxx...',
+    title: 'Cloudflare Verify thava do',
+    desc: 'Popup khulse — Expiration "No expiration" j rahva do ane niche Cloudflare verification tick thava do.',
+    image: '/guide/step-3.jpg',
+    visualHint: 'Expiration: No expiration → Wait for Verify',
   },
   {
     step: 4,
+    title: 'Display Name lakhi ne Submit karo',
+    desc: 'Display Name ma tamaru naam athva "Signature Studio" lakho ane "Submit" button dabavo.',
+    image: '/guide/step-4.jpg',
+    visualHint: 'Enter your name → Click Submit',
+  },
+  {
+    step: 5,
+    title: 'API Key turant Copy kari lo',
+    desc: 'Tamari navi "gsk_..." key bani jase. Aa ek j vaar dekhase, etle "Copy" button dabavi ne copy kari lo.',
+    image: '/guide/step-5.jpg',
+    visualHint: 'Click Copy → Done',
+  },
+  {
+    step: 6,
     title: 'Ahiya Paste kari ne Save dabavo',
-    desc: 'Upar na box ma tamari "gsk_..." key paste kari ne "Save Key" click karo. Have tamne roj ~100 fast videos (2 hours audio) personal free malse!',
-    image: '/guide/step-4.png',
-    visualHint: 'Paste Key Above → Save Key → Done!',
+    desc: 'Signature Studio ma upar na box ma key paste kari ne green "Save Key" dabavo. Have roj ~100 fast videos (2 hours audio) personal free!',
+    image: '/guide/step-6.jpg',
+    visualHint: 'Paste gsk_xxxx... → Save Key',
   },
 ]
 
@@ -63,6 +78,7 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
   const [showKey, setShowKey] = useState(false)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [hiddenImages, setHiddenImages] = useState<Record<number, boolean>>({})
+  const [zoomedStep, setZoomedStep] = useState<{ src: string; title: string } | null>(null)
 
   if (!isOpen) return null
 
@@ -96,7 +112,7 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-studio-border bg-studio-surface shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-studio-border bg-studio-surface shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-studio-border px-5 py-4">
@@ -223,11 +239,11 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
             </p>
           </div>
 
-          {/* Step-by-Step Visual Guide (with automatic screenshot support) */}
+          {/* 6-Step Visual Guide with Click-to-Zoom Screenshots */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-studio-cyan">
-                30-Second Step-by-Step Guide
+                6-Step Visual Guide (Tap photo to zoom)
               </h4>
               <span className="inline-flex items-center gap-1 text-[10px] text-studio-muted">
                 <Info className="h-3 w-3" /> 100% Free · No Card Required
@@ -252,16 +268,26 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
                     </p>
                   </div>
 
-                  {/* Automatically shows custom screenshot from public/guide/step-X.png if added */}
                   {!hiddenImages[item.step] ? (
-                    <img
-                      src={item.image}
-                      alt={`Step ${item.step}: ${item.title}`}
-                      onError={() =>
-                        setHiddenImages((prev) => ({ ...prev, [item.step]: true }))
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setZoomedStep({ src: item.image, title: `Step ${item.step}: ${item.title}` })
                       }
-                      className="mt-3 max-h-36 w-full rounded-lg border border-studio-border object-cover"
-                    />
+                      className="group relative mt-3 block w-full overflow-hidden rounded-lg border border-studio-border bg-black/40 text-left transition hover:border-studio-cyan"
+                    >
+                      <img
+                        src={item.image}
+                        alt={`Step ${item.step}: ${item.title}`}
+                        onError={() =>
+                          setHiddenImages((prev) => ({ ...prev, [item.step]: true }))
+                        }
+                        className="h-32 w-full object-cover object-top transition duration-200 group-hover:scale-[1.02]"
+                      />
+                      <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-bold text-studio-cyan">
+                        <ZoomIn className="h-3 w-3" /> Zoom
+                      </span>
+                    </button>
                   ) : (
                     <div className="mt-3 rounded-lg border border-dashed border-studio-border bg-studio-surface/70 px-3 py-2 font-mono text-[10px] text-studio-cyan">
                       {item.visualHint}
@@ -273,6 +299,37 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Fullscreen Screenshot Zoom Lightbox */}
+      {zoomedStep && (
+        <div
+          onClick={(e) => {
+            e.stopPropagation()
+            setZoomedStep(null)
+          }}
+          className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl space-y-2.5"
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-studio-neon">{zoomedStep.title}</span>
+              <button
+                onClick={() => setZoomedStep(null)}
+                className="inline-flex items-center gap-1 rounded-lg border border-studio-border bg-studio-surface px-2.5 py-1 text-white hover:border-studio-cyan"
+              >
+                <X className="h-4 w-4" /> Close
+              </button>
+            </div>
+            <img
+              src={zoomedStep.src}
+              alt={zoomedStep.title}
+              className="max-h-[80vh] w-full rounded-xl border border-studio-border bg-black object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
