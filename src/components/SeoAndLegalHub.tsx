@@ -1,23 +1,22 @@
 import React, { useState } from 'react'
 import {
+  ArrowRight,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
-  FileText,
   Globe,
   HelpCircle,
-  Mail,
   Send,
   ShieldCheck,
   Sparkles,
   Users,
-  X,
   Zap,
 } from 'lucide-react'
-
-type LegalPageId = 'about' | 'privacy' | 'terms' | 'disclaimer' | 'contact' | null
+import type { InfoPageId } from './LegalPagesView'
 
 interface SeoAndLegalHubProps {
   onLaunchCaptions: () => void
+  onOpenPage: (page: InfoPageId) => void
 }
 
 const FAQ_ITEMS = [
@@ -65,11 +64,33 @@ const HOW_IT_WORKS = [
   },
 ]
 
-export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({ onLaunchCaptions }) => {
-  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0)
-  const [legalPage, setLegalPage] = useState<LegalPageId>(null)
+const GUIDE_HIGHLIGHTS = [
+  {
+    tag: 'Reels & Shorts Growth',
+    title: 'How Word-by-Word Animated Captions Boost Watch Time on Mute',
+    summary:
+      'Learn optimal word-count per line, vertical 9:16 safe zones, and Hinglish vs native script readability for Indian audiences.',
+  },
+  {
+    tag: 'Music & Lyrics',
+    title: 'Creating Clean Gujarati & Hindi Lyric Videos Without Watermarks',
+    summary:
+      'Step-by-step workflow using Song Mode, Vocal EQ Focus, Tap-to-Sync, .LRC chorus import, and 1080p browser export.',
+  },
+  {
+    tag: 'YouTube SEO',
+    title: 'Why .SRT Subtitle Files Help Videos Rank Higher in Search',
+    summary:
+      'How clean SubRip (.SRT) caption tracks improve search indexing, accessibility, and multi-language reach on YouTube.',
+  },
+]
 
-  // Lead Capture Form State
+export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({
+  onLaunchCaptions,
+  onOpenPage,
+}) => {
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0)
+
   const [leadName, setLeadName] = useState('')
   const [leadContact, setLeadContact] = useState('')
   const [leadNiche, setLeadNiche] = useState('Instagram Reels / Shorts Creator')
@@ -77,8 +98,10 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({ onLaunchCaptions
   const [leadSuccess, setLeadSuccess] = useState<string | null>(null)
   const [leadError, setLeadError] = useState<string | null>(null)
 
-  // Contact Modal Quick Form State
-  const [contactSent, setContactSent] = useState(false)
+  const handleLinkNav = (e: React.MouseEvent, target: InfoPageId) => {
+    e.preventDefault()
+    onOpenPage(target)
+  }
 
   const handleLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -101,12 +124,10 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({ onLaunchCaptions
     }
 
     try {
-      // Save locally so user never loses signup status
       const prevRaw = localStorage.getItem('sig_studio_leads_v1')
       const prevList = prevRaw ? (JSON.parse(prevRaw) as unknown[]) : []
       localStorage.setItem('sig_studio_leads_v1', JSON.stringify([...prevList, payload]))
 
-      // Optional live webhook (Formspree / Google Sheets Apps Script / Web3Forms)
       const webhookUrl = (import.meta.env.VITE_LEAD_WEBHOOK_URL as string | undefined)?.trim()
       if (webhookUrl) {
         await fetch(webhookUrl, {
@@ -132,7 +153,7 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({ onLaunchCaptions
 
   return (
     <div className="space-y-8 pt-4">
-      {/* SEO & GEO Rich Editorial Guide Section (Valuable Content for Search Engines & AdSense) */}
+      {/* SEO & GEO Rich Editorial Guide Section */}
       <section className="rounded-2xl border border-studio-border bg-studio-surface p-5 sm:p-7">
         <div className="max-w-3xl">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-studio-cyan/30 bg-studio-cyan/10 px-3 py-1 text-[11px] font-bold text-studio-cyan">
@@ -195,6 +216,51 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({ onLaunchCaptions
               </p>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Creator Guides & Tutorials Section (High-Value Original Content for AdSense & SEO) */}
+      <section className="rounded-2xl border border-studio-border bg-studio-surface p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-studio-neon">
+              <BookOpen className="h-3.5 w-3.5" />
+              Creator Tutorials & Editing Guides
+            </span>
+            <h2 className="mt-1 text-lg font-extrabold text-white sm:text-xl">
+              Learn Reels Captioning, Lyric Sync & YouTube Subtitle SEO
+            </h2>
+          </div>
+          <a
+            href="/guides"
+            onClick={(e) => handleLinkNav(e, 'guides')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-studio-cyan/50 bg-studio-cyan/10 px-3.5 py-2 text-xs font-bold text-studio-cyan hover:bg-studio-cyan/20"
+          >
+            Read All Guides
+            <ArrowRight className="h-3.5 w-3.5" />
+          </a>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-3">
+          {GUIDE_HIGHLIGHTS.map((g) => (
+            <a
+              key={g.title}
+              href="/guides"
+              onClick={(e) => handleLinkNav(e, 'guides')}
+              className="group flex flex-col justify-between rounded-xl border border-studio-border bg-studio-bg/85 p-4 transition hover:border-studio-neon/60"
+            >
+              <div>
+                <span className="text-[10px] font-bold uppercase text-studio-cyan">{g.tag}</span>
+                <h3 className="mt-1.5 text-sm font-bold text-white group-hover:text-studio-neon">
+                  {g.title}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-studio-muted">{g.summary}</p>
+              </div>
+              <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold text-studio-neon">
+                Read Full Guide <ArrowRight className="h-3 w-3" />
+              </span>
+            </a>
+          ))}
         </div>
       </section>
 
@@ -298,7 +364,7 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({ onLaunchCaptions
         </div>
       </section>
 
-      {/* SEO & GEO FAQ Accordion (Matches index.html FAQPage Schema) */}
+      {/* SEO & GEO FAQ Accordion */}
       <section className="rounded-2xl border border-studio-border bg-studio-surface p-5 sm:p-7">
         <div className="mb-4 flex items-center gap-2">
           <HelpCircle className="h-5 w-5 text-studio-cyan" />
@@ -336,7 +402,7 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({ onLaunchCaptions
         </div>
       </section>
 
-      {/* Professional AdSense-Ready Footer with Mandatory Legal Pages */}
+      {/* AdSense-Compliant Footer with Real Crawlable Page Links */}
       <footer className="rounded-2xl border border-studio-border bg-studio-surface px-5 py-6 text-xs text-studio-muted">
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
           <div className="max-w-md space-y-2">
@@ -359,225 +425,63 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({ onLaunchCaptions
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <nav aria-label="Footer navigation" className="flex flex-wrap gap-2">
             <button
               onClick={onLaunchCaptions}
               className="rounded-lg border border-studio-neon/40 bg-studio-neon/10 px-3 py-1.5 text-[11px] font-bold text-studio-neon hover:bg-studio-neon/20"
             >
               Auto Captions
             </button>
-            <button
-              onClick={() => setLegalPage('about')}
+            <a
+              href="/guides"
+              onClick={(e) => handleLinkNav(e, 'guides')}
+              className="rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-[11px] font-semibold text-white hover:border-studio-cyan"
+            >
+              Creator Guides
+            </a>
+            <a
+              href="/about"
+              onClick={(e) => handleLinkNav(e, 'about')}
               className="rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-[11px] font-semibold text-white hover:border-studio-cyan"
             >
               About Us
-            </button>
-            <button
-              onClick={() => setLegalPage('privacy')}
+            </a>
+            <a
+              href="/privacy-policy"
+              onClick={(e) => handleLinkNav(e, 'privacy-policy')}
               className="rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-[11px] font-semibold text-white hover:border-studio-cyan"
             >
               Privacy Policy
-            </button>
-            <button
-              onClick={() => setLegalPage('terms')}
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => handleLinkNav(e, 'terms')}
               className="rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-[11px] font-semibold text-white hover:border-studio-cyan"
             >
               Terms of Service
-            </button>
-            <button
-              onClick={() => setLegalPage('disclaimer')}
+            </a>
+            <a
+              href="/disclaimer"
+              onClick={(e) => handleLinkNav(e, 'disclaimer')}
               className="rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-[11px] font-semibold text-white hover:border-studio-cyan"
             >
               Disclaimer
-            </button>
-            <button
-              onClick={() => {
-                setContactSent(false)
-                setLegalPage('contact')
-              }}
+            </a>
+            <a
+              href="/contact"
+              onClick={(e) => handleLinkNav(e, 'contact')}
               className="rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-[11px] font-semibold text-white hover:border-studio-cyan"
             >
               Contact Us
-            </button>
-          </div>
+            </a>
+          </nav>
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-studio-border pt-4 text-[11px]">
           <span>© {new Date().getFullYear()} Signature Studio. All rights reserved.</span>
-          <span>Made in India for Creators Worldwide</span>
+          <span>Made in Surat, Gujarat · India</span>
         </div>
       </footer>
-
-      {/* Legal & Trust Info Modal (AdSense Compliance) */}
-      {legalPage && (
-        <div
-          onClick={() => setLegalPage(null)}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 backdrop-blur-sm sm:items-center sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-studio-border bg-studio-surface shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-studio-border px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                {legalPage === 'contact' ? (
-                  <Mail className="h-5 w-5 text-studio-neon" />
-                ) : (
-                  <FileText className="h-5 w-5 text-studio-cyan" />
-                )}
-                <h3 className="text-sm font-extrabold uppercase tracking-wide text-white">
-                  {legalPage === 'about' && 'About Signature Studio'}
-                  {legalPage === 'privacy' && 'Privacy Policy'}
-                  {legalPage === 'terms' && 'Terms of Service'}
-                  {legalPage === 'disclaimer' && 'Disclaimer'}
-                  {legalPage === 'contact' && 'Contact & Support'}
-                </h3>
-              </div>
-              <button
-                onClick={() => setLegalPage(null)}
-                className="rounded-lg p-1.5 text-studio-muted hover:bg-studio-elevated hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3 overflow-y-auto p-5 text-xs leading-relaxed text-studio-muted">
-              {legalPage === 'about' && (
-                <>
-                  <p className="text-white font-semibold">
-                    Signature Studio — Create. Caption. Inspire.
-                  </p>
-                  <p>
-                    Signature Studio is an independent web and mobile creator platform built in
-                    Surat, Gujarat, India. Our mission is to give video creators, lyric editors,
-                    students, and small businesses fast, high-quality AI captioning and video
-                    editing tools without expensive monthly paywalls.
-                  </p>
-                  <p>
-                    We focus heavily on Indian regional languages — including Gujarati, Hindi,
-                    Hinglish, and Gujlish — alongside global English creator workflows, with 108+
-                    templates, 34 designer fonts, and privacy-first browser rendering.
-                  </p>
-                </>
-              )}
-
-              {legalPage === 'privacy' && (
-                <>
-                  <p className="text-[11px] text-studio-cyan">Last Updated: December 2026</p>
-                  <p>
-                    <strong className="text-white">1. Video & Audio Privacy:</strong> Original video
-                    files uploaded in Signature Studio are processed in temporary browser memory and
-                    optional local IndexedDB drafts on your own device. We do not permanently store
-                    your videos on our servers. For Cloud AI transcription, only a temporary
-                    compressed audio clip is sent to our transcription API and discarded immediately
-                    after captions are returned.
-                  </p>
-                  <p>
-                    <strong className="text-white">2. Personal API Keys (BYOK):</strong> If you add
-                    your own free Groq API key, it is stored solely inside your browser&apos;s
-                    localStorage and transmitted only when you request cloud transcription.
-                  </p>
-                  <p>
-                    <strong className="text-white">3. Advertising & Cookies (Google AdSense):</strong>{' '}
-                    To keep core tools free, Signature Studio may display third-party ads served by
-                    Google AdSense. Google and its partners use cookies (such as the DoubleClick
-                    cookie) to serve ads based on a user&apos;s prior visits to this or other
-                    websites. Users may opt out of personalized advertising by visiting Google Ads
-                    Settings (adssettings.google.com).
-                  </p>
-                  <p>
-                    <strong className="text-white">4. Lead & Contact Data:</strong> Information
-                    voluntarily submitted through our Creator Waitlist or Contact form is used only
-                    to send product updates or respond to support inquiries and is never sold to
-                    third parties.
-                  </p>
-                </>
-              )}
-
-              {legalPage === 'terms' && (
-                <>
-                  <p>
-                    <strong className="text-white">1. Acceptable Use:</strong> You may use Signature
-                    Studio for personal, educational, and commercial social media videos, provided
-                    you own or hold rights to the audio and video content you edit.
-                  </p>
-                  <p>
-                    <strong className="text-white">2. Fair Usage Limits:</strong> Free shared Cloud
-                    AI quotas are subject to daily and clip-duration caps to ensure fair access for
-                    all users. Users may optionally connect their own free Groq API key or use local
-                    offline processing.
-                  </p>
-                  <p>
-                    <strong className="text-white">3. Service Availability:</strong> Features are
-                    provided &quot;as-is&quot;. We continuously release new tools across Phases 2–5
-                    and may update templates, export formats, or free tier limits as needed.
-                  </p>
-                </>
-              )}
-
-              {legalPage === 'disclaimer' && (
-                <>
-                  <p>
-                    AI-generated captions and transliterations are automated estimates and may
-                    occasionally require manual review for names, lyrics, or regional dialects.
-                    Signature Studio provides built-in text, word-timing, and lyrics sync tools so
-                    you can verify accuracy before publishing.
-                  </p>
-                  <p>
-                    All third-party brand names or APIs referenced (such as Groq or Google Fonts)
-                    belong to their respective owners.
-                  </p>
-                </>
-              )}
-
-              {legalPage === 'contact' && (
-                <div className="space-y-3">
-                  <p>
-                    Have a feature request, bug report, business inquiry, or agency partnership
-                    question? Reach out below or email us directly at{' '}
-                    <span className="font-mono font-bold text-studio-neon">
-                      support@signaturestudio.in
-                    </span>
-                    .
-                  </p>
-                  {contactSent ? (
-                    <div className="rounded-xl border border-studio-neon/40 bg-studio-neon/10 p-3 text-studio-neon">
-                      Message received! Our team will get back to you soon.
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        setContactSent(true)
-                      }}
-                      className="space-y-2.5"
-                    >
-                      <input
-                        type="email"
-                        required
-                        placeholder="Your email address"
-                        className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white outline-none focus:border-studio-neon"
-                      />
-                      <textarea
-                        rows={3}
-                        required
-                        placeholder="How can we help you?"
-                        className="w-full resize-none rounded-xl border border-studio-border bg-studio-bg p-3 text-white outline-none focus:border-studio-neon"
-                      />
-                      <button
-                        type="submit"
-                        className="rounded-xl bg-studio-neon px-4 py-2 text-xs font-extrabold text-studio-bg"
-                      >
-                        Send Message
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

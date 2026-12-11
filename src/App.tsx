@@ -15,12 +15,58 @@ import {
   Home,
   X,
   CheckCircle2,
+  Smartphone,
+  Download,
+  ExternalLink,
 } from 'lucide-react'
 import { VideoWorkspace, type LocalMediaInfo } from './components/VideoWorkspace'
 import { AutoCaptionStudio } from './components/AutoCaptionStudio'
 import { SeoAndLegalHub } from './components/SeoAndLegalHub'
+import { LegalPagesView, type InfoPageId } from './components/LegalPagesView'
 import { cloneFileIntoMemory } from './utils/audioExtract'
 import { clearStudioDraft, loadDraftMedia } from './utils/draftStorage'
+
+// Paste your Android APK / Play Store / GitHub Release download URL here whenever ready:
+const APP_DOWNLOAD_URL = ''
+
+type AppView = 'dashboard' | 'captions' | InfoPageId
+
+const PAGE_TITLES: Record<AppView, string> = {
+  dashboard: 'Signature Studio — Free AI Auto Captions, Lyrics & Online Video Editor',
+  captions: 'Auto Caption & Lyrics Studio — Signature Studio',
+  guides: 'Creator Guides & Tutorials — Signature Studio',
+  about: 'About Us — Signature Studio',
+  'privacy-policy': 'Privacy Policy — Signature Studio',
+  terms: 'Terms of Service — Signature Studio',
+  disclaimer: 'Disclaimer — Signature Studio',
+  contact: 'Contact Us — Signature Studio',
+}
+
+function getViewFromPathname(pathname: string): AppView {
+  const clean = pathname.replace(/\/+$/, '') || '/'
+  switch (clean) {
+    case '/captions':
+      return 'captions'
+    case '/guides':
+      return 'guides'
+    case '/about':
+      return 'about'
+    case '/privacy-policy':
+      return 'privacy-policy'
+    case '/terms':
+      return 'terms'
+    case '/disclaimer':
+      return 'disclaimer'
+    case '/contact':
+      return 'contact'
+    default:
+      return 'dashboard'
+  }
+}
+
+function getPathFromView(view: AppView): string {
+  return view === 'dashboard' ? '/' : `/${view}`
+}
 
 interface ToolItem {
   id: string
@@ -128,11 +174,39 @@ function detectAspect(w: number, h: number): string {
 
 export default function App() {
   const [media, setMedia] = useState<LocalMediaInfo | null>(null)
-  const [view, setView] = useState<'dashboard' | 'captions'>('dashboard')
+  const [view, setView] = useState<AppView>(() =>
+    typeof window !== 'undefined' ? getViewFromPathname(window.location.pathname) : 'dashboard'
+  )
   const [selectedTool, setSelectedTool] = useState<ToolItem | null>(null)
+  const [showAppModal, setShowAppModal] = useState(false)
 
-  // Restore unsaved editing draft automatically after page refresh
+  const navigateTo = (nextView: AppView) => {
+    setView(nextView)
+    const nextPath = getPathFromView(nextView)
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath)
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  // Sync browser Back/Forward buttons & dynamic SEO page title
   useEffect(() => {
+    document.title = PAGE_TITLES[view] || PAGE_TITLES.dashboard
+  }, [view])
+
+  useEffect(() => {
+    const onPopState = () => {
+      setView(getViewFromPathname(window.location.pathname))
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  // Restore unsaved editing draft automatically after page refresh (only on home/captions routes)
+  useEffect(() => {
+    const initialView = getViewFromPathname(window.location.pathname)
+    if (initialView !== 'dashboard' && initialView !== 'captions') return
+
     let active = true
     loadDraftMedia().then((saved) => {
       if (!active || !saved || !saved.file) return
@@ -184,27 +258,36 @@ export default function App() {
 
   const openTool = (tool: ToolItem) => {
     if (tool.id === 'captions') {
-      setView('captions')
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      navigateTo('captions')
       return
     }
     setSelectedTool(tool)
   }
 
   const scrollToUpload = () => {
-    setView('dashboard')
+    navigateTo('dashboard')
     setTimeout(() => {
       document.getElementById('upload-workspace')?.scrollIntoView({ behavior: 'smooth' })
-    }, 50)
+    }, 60)
   }
+
+  const handleDownloadAppClick = () => {
+    if (APP_DOWNLOAD_URL.trim()) {
+      window.open(APP_DOWNLOAD_URL.trim(), '_blank', 'noopener,noreferrer')
+      return
+    }
+    setShowAppModal(true)
+  }
+
+  const isInfoPage = view !== 'dashboard' && view !== 'captions'
 
   return (
     <div className="min-h-screen bg-studio-bg pb-24 text-white lg:pb-12">
       {/* Top Header */}
       <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-bg/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
           <button
-            onClick={() => setView('dashboard')}
+            onClick={() => navigateTo('dashboard')}
             className="flex items-center gap-3 text-left"
           >
             <img
@@ -223,9 +306,20 @@ export default function App() {
           </button>
 
           <div className="flex items-center gap-2">
-            <span className="hidden rounded-full border border-studio-border bg-studio-surface px-3 py-1 text-xs font-medium text-studio-muted sm:inline-block">
+            <span className="hidden rounded-full border border-studio-border bg-studio-surface px-3 py-1 text-xs font-medium text-studio-muted md:inline-block">
               Free Plan · Guest Mode
             </span>
+
+            {/* Download App Button */}
+            <button
+              onClick={handleDownloadAppClick}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-studio-cyan/50 bg-studio-cyan/10 px-3 py-2 text-xs font-extrabold text-studio-cyan transition hover:bg-studio-cyan/20"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Download App</span>
+              <span className="sm:hidden">App</span>
+            </button>
+
             <button
               onClick={() =>
                 setSelectedTool({
@@ -251,7 +345,14 @@ export default function App() {
         <AutoCaptionStudio
           media={media}
           onSelectNewMedia={handleDirectFile}
-          onBack={() => setView('dashboard')}
+          onBack={() => navigateTo('dashboard')}
+        />
+      ) : isInfoPage ? (
+        <LegalPagesView
+          page={view}
+          onBack={() => navigateTo('dashboard')}
+          onNavigate={(nextPage) => navigateTo(nextPage)}
+          onLaunchCaptions={() => navigateTo('captions')}
         />
       ) : (
         <main className="mx-auto max-w-7xl space-y-6 px-4 pt-5 sm:px-6">
@@ -272,7 +373,7 @@ export default function App() {
               </p>
               <div className="mt-5 flex flex-wrap gap-3">
                 <button
-                  onClick={() => setView('captions')}
+                  onClick={() => navigateTo('captions')}
                   className="inline-flex items-center gap-2 rounded-xl bg-studio-neon px-4 py-2.5 text-sm font-extrabold text-studio-bg shadow-[0_0_24px_-4px_rgba(34,255,136,0.45)] transition hover:brightness-110"
                 >
                   <Subtitles className="h-4 w-4" />
@@ -320,7 +421,7 @@ export default function App() {
           <VideoWorkspace
             media={media}
             onMediaReady={handleMediaReady}
-            onOpenCaptions={() => setView('captions')}
+            onOpenCaptions={() => navigateTo('captions')}
           />
 
           {/* 10 Main Studio Tools */}
@@ -372,9 +473,99 @@ export default function App() {
               })}
             </div>
           </section>
-          {/* SEO/GEO Content, FAQ, Creator Leads & AdSense Legal Footer */}
-          <SeoAndLegalHub onLaunchCaptions={() => setView('captions')} />
+
+          {/* SEO/GEO Content, Guides Preview, FAQ, Creator Leads & Full-Page Legal Footer */}
+          <SeoAndLegalHub
+            onLaunchCaptions={() => navigateTo('captions')}
+            onOpenPage={(targetPage) => navigateTo(targetPage)}
+          />
         </main>
+      )}
+
+      {/* Download App Modal (shown until APP_DOWNLOAD_URL is filled) */}
+      {showAppModal && (
+        <div
+          onClick={() => setShowAppModal(false)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-4 backdrop-blur-sm sm:items-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-studio-border bg-studio-surface p-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-studio-cyan/15 text-studio-cyan">
+                  <Smartphone className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-white">
+                    Signature Studio Android App
+                  </h3>
+                  <span className="text-xs font-semibold text-studio-neon">
+                    Fast Mobile Experience · Free APK
+                  </span>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowAppModal(false)}
+                className="rounded-lg p-1 text-studio-muted hover:bg-studio-elevated hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs leading-relaxed text-studio-muted">
+              <p>
+                Our official Android APK build is getting finalized! Meanwhile, you can install
+                Signature Studio right now as a lightweight app on your phone:
+              </p>
+              <div className="rounded-xl border border-studio-border bg-studio-bg p-3 text-white/90">
+                <p className="font-bold text-studio-cyan">Instant Install (Chrome / Safari):</p>
+                <p className="mt-1 text-[11px] text-studio-muted">
+                  Tap your browser menu (⋮) → <strong className="text-white">Add to Home screen</strong>{' '}
+                  or <strong className="text-white">Install app</strong>.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              {APP_DOWNLOAD_URL.trim() ? (
+                <a
+                  href={APP_DOWNLOAD_URL.trim()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-studio-neon px-4 py-2 text-xs font-extrabold text-studio-bg"
+                >
+                  <Download className="h-4 w-4" />
+                  Download APK
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              ) : (
+                <button
+                  onClick={() => {
+                    setShowAppModal(false)
+                    navigateTo('dashboard')
+                    setTimeout(() => {
+                      document
+                        .getElementById('creator-leads')
+                        ?.scrollIntoView({ behavior: 'smooth' })
+                    }, 80)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-studio-neon px-4 py-2 text-xs font-extrabold text-studio-bg"
+                >
+                  <Download className="h-4 w-4" />
+                  Get APK Launch Alert
+                </button>
+              )}
+              <button
+                onClick={() => setShowAppModal(false)}
+                className="rounded-xl border border-studio-border bg-studio-bg px-4 py-2 text-xs font-bold text-white hover:border-studio-cyan"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Tool Detail Modal */}
@@ -425,7 +616,7 @@ export default function App() {
       <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-studio-border bg-studio-surface/95 px-2 py-2 backdrop-blur-md lg:hidden">
         <div className="mx-auto grid max-w-md grid-cols-4 gap-1 text-center text-[11px] font-semibold">
           <button
-            onClick={() => setView('dashboard')}
+            onClick={() => navigateTo('dashboard')}
             className={`flex flex-col items-center gap-1 rounded-xl py-1 ${
               view === 'dashboard' ? 'text-studio-neon' : 'text-studio-muted'
             }`}
@@ -434,7 +625,7 @@ export default function App() {
             Home
           </button>
           <button
-            onClick={() => setView('captions')}
+            onClick={() => navigateTo('captions')}
             className={`flex flex-col items-center gap-1 rounded-xl py-1 ${
               view === 'captions' ? 'text-studio-neon' : 'text-studio-muted'
             }`}
@@ -450,11 +641,13 @@ export default function App() {
             Tools
           </button>
           <button
-            onClick={() => setSelectedTool(STUDIO_TOOLS[9])}
-            className="flex flex-col items-center gap-1 rounded-xl py-1 text-studio-muted"
+            onClick={() => navigateTo('guides')}
+            className={`flex flex-col items-center gap-1 rounded-xl py-1 ${
+              view === 'guides' ? 'text-studio-neon' : 'text-studio-muted'
+            }`}
           >
             <FolderKanban className="h-5 w-5" />
-            Projects
+            Guides
           </button>
         </div>
       </nav>
