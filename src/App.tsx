@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { VideoWorkspace, type LocalMediaInfo } from './components/VideoWorkspace'
 import { AutoCaptionStudio } from './components/AutoCaptionStudio'
+import { KineticTypographyStudio } from './components/KineticTypographyStudio'
+import { ScriptToVideoStudio } from './components/ScriptToVideoStudio'
 import { SeoAndLegalHub } from './components/SeoAndLegalHub'
 import { LegalPagesView, type InfoPageId } from './components/LegalPagesView'
 import { cloneFileIntoMemory } from './utils/audioExtract'
@@ -29,10 +31,12 @@ import { clearStudioDraft, loadDraftMedia } from './utils/draftStorage'
 // Paste your Android APK / Play Store / GitHub Release download URL here whenever ready:
 const APP_DOWNLOAD_URL = ''
 
-type AppView = 'dashboard' | 'captions' | InfoPageId
+type AppView = 'dashboard' | 'captions' | 'kinetic' | 'script' | InfoPageId
 
 const PAGE_TITLES: Record<AppView, string> = {
   dashboard: 'Signature Studio — Free AI Auto Captions, Lyrics & Online Video Editor',
+  kinetic: 'Kinetic Typography Studio — Signature Studio',
+  script: 'Script to Video Studio — Signature Studio',
   captions: 'Auto Caption & Lyrics Studio — Signature Studio',
   guides: 'Creator Guides & Tutorials — Signature Studio',
   about: 'About Us — Signature Studio',
@@ -47,6 +51,10 @@ function getViewFromPathname(pathname: string): AppView {
   switch (clean) {
     case '/captions':
       return 'captions'
+    case '/kinetic':
+      return 'kinetic'
+    case '/script':
+      return 'script'
     case '/guides':
       return 'guides'
     case '/about':
@@ -93,7 +101,8 @@ const STUDIO_TOOLS: ToolItem[] = [
     name: 'Kinetic Typography',
     desc: 'Lyric videos, pop-up, zoom, bounce & typewriter text motion',
     icon: Type,
-    phase: 'Phase 3',
+    phase: 'Live · Phase 3',
+    featured: true,
     statusText: 'Browser canvas animated text & lyric video generator.',
   },
   {
@@ -101,7 +110,8 @@ const STUDIO_TOOLS: ToolItem[] = [
     name: 'Script to Video',
     desc: 'Turn scripts into multi-scene animated videos with voiceover',
     icon: Clapperboard,
-    phase: 'Phase 3',
+    phase: 'Live · Phase 3',
+    featured: true,
     statusText: 'Scene splitter with custom backgrounds, animated text, and audio.',
   },
   {
@@ -261,6 +271,14 @@ export default function App() {
       navigateTo('captions')
       return
     }
+    if (tool.id === 'kinetic') {
+      navigateTo('kinetic')
+      return
+    }
+    if (tool.id === 'script') {
+      navigateTo('script')
+      return
+    }
     setSelectedTool(tool)
   }
 
@@ -279,7 +297,7 @@ export default function App() {
     setShowAppModal(true)
   }
 
-  const isInfoPage = view !== 'dashboard' && view !== 'captions'
+  const isInfoPage = view !== 'dashboard' && view !== 'captions' && view !== 'kinetic'
 
   return (
     <div className="min-h-screen bg-studio-bg pb-24 text-white lg:pb-12">
@@ -347,12 +365,17 @@ export default function App() {
           onSelectNewMedia={handleDirectFile}
           onBack={() => navigateTo('dashboard')}
         />
+      ) : view === 'kinetic' ? (
+        <KineticTypographyStudio onBack={() => navigateTo('dashboard')} />
+        ) : view === 'script' ? (
+        <ScriptToVideoStudio onBack={() => navigateTo('dashboard')} />
       ) : isInfoPage ? (
         <LegalPagesView
           page={view}
           onBack={() => navigateTo('dashboard')}
           onNavigate={(nextPage) => navigateTo(nextPage)}
           onLaunchCaptions={() => navigateTo('captions')}
+          
         />
       ) : (
         <main className="mx-auto max-w-7xl space-y-6 px-4 pt-5 sm:px-6">
@@ -396,7 +419,7 @@ export default function App() {
                     Workspace Status
                   </span>
                   <span className="rounded-md bg-studio-elevated px-2 py-0.5 text-[11px] font-bold text-studio-neon">
-                    Phase 2 Live
+                    Phase 3 Live
                   </span>
                 </div>
                 <p className="mt-3 text-2xl font-extrabold text-white">Free Tier</p>
