@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Subtitles,
   Type,
@@ -18,6 +18,9 @@ import {
 } from 'lucide-react'
 import { VideoWorkspace, type LocalMediaInfo } from './components/VideoWorkspace'
 import { AutoCaptionStudio } from './components/AutoCaptionStudio'
+import { SeoAndLegalHub } from './components/SeoAndLegalHub'
+import { cloneFileIntoMemory } from './utils/audioExtract'
+import { clearStudioDraft, loadDraftMedia } from './utils/draftStorage'
 
 interface ToolItem {
   id: string
@@ -128,7 +131,38 @@ export default function App() {
   const [view, setView] = useState<'dashboard' | 'captions'>('dashboard')
   const [selectedTool, setSelectedTool] = useState<ToolItem | null>(null)
 
-  const handleDirectFile = (file: File) => {
+  // Restore unsaved editing draft automatically after page refresh
+  useEffect(() => {
+    let active = true
+    loadDraftMedia().then((saved) => {
+      if (!active || !saved || !saved.file) return
+      const url = URL.createObjectURL(saved.file)
+      setMedia({
+        file: saved.file,
+        url,
+        name: saved.name,
+        sizeMB: saved.sizeMB,
+        width: saved.width,
+        height: saved.height,
+        duration: saved.duration,
+        aspectLabel: saved.aspectLabel,
+      })
+      setView('captions')
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleMediaReady = (info: LocalMediaInfo | null) => {
+    setMedia(info)
+    if (!info) {
+      clearStudioDraft()
+    }
+  }
+
+  const handleDirectFile = async (rawFile: File) => {
+    const file = await cloneFileIntoMemory(rawFile)
     if (media?.url) URL.revokeObjectURL(media.url)
     const url = URL.createObjectURL(file)
     const v = document.createElement('video')
@@ -173,9 +207,11 @@ export default function App() {
             onClick={() => setView('dashboard')}
             className="flex items-center gap-3 text-left"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-studio-neon to-studio-cyan text-lg font-black text-studio-bg shadow-[0_0_20px_-4px_rgba(34,255,136,0.55)]">
-              S
-            </div>
+            <img
+              src="/logo.png"
+              alt="Signature Studio Logo"
+              className="h-9 w-9 rounded-xl object-contain"
+            />
             <div>
               <h1 className="text-sm font-extrabold tracking-tight text-white sm:text-base">
                 Signature Studio
@@ -275,7 +311,7 @@ export default function App() {
               </div>
               <div className="mt-4 flex items-center gap-2 text-[11px] text-studio-muted">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-studio-cyan" />
-                <span>Whisper AI runs locally · ₹0 API costs</span>
+                <span>Fast Cloud AI + Offline Fallback · ₹0</span>
               </div>
             </div>
           </section>
@@ -283,7 +319,7 @@ export default function App() {
           {/* Live Video Upload & Preview */}
           <VideoWorkspace
             media={media}
-            onMediaReady={setMedia}
+            onMediaReady={handleMediaReady}
             onOpenCaptions={() => setView('captions')}
           />
 
@@ -336,6 +372,8 @@ export default function App() {
               })}
             </div>
           </section>
+          {/* SEO/GEO Content, FAQ, Creator Leads & AdSense Legal Footer */}
+          <SeoAndLegalHub onLaunchCaptions={() => setView('captions')} />
         </main>
       )}
 

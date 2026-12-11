@@ -1,0 +1,21 @@
+{
+  "name": "Signature Studio — Free AI Auto Captions & Video Editor",
+  "short_name": "Signature Studio",
+  "description": "Free AI Auto Captions, Lyric Videos & Online Video Editing Suite for Reels & Shorts in Gujarati, Hindi, Hinglish & English.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080D10",
+  "theme_color": "#080D10",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+# Signature Studio — Free AI Auto Captions & Online Video Creator Suite
+
+> Create. Caption. Inspire. Signature Studio is a fast, free, browser-based AI video and caption creation platform built for Instagram Reels, YouTube Shorts, lyric videos, and regional Indian creators (Gujarati, Hindi, Hinglish, Gujlish, and English).
+
+## Core Live Capabilities
+- **AI Auto Captions Studio**: Generates accurate word-by-word animated captions in 2–4 seconds using Whisper Large v3 Turbo Cloud AI (with automatic offline Whisper fallback on PC).
+- **Indian Language Excellence**: Supports native Gujarati script, Hindi Devanagari script, English, and automatic English ABC transliteration (Hinglish & Gujlish).
+- **108+ Caption Templates & 34 Fonts**: Includes Default Plain Text for pure lyric videos, Mixed Dual-Font word-build styles, Hormozi Viral, Neon Glow, Active Pill Box, Gujarati Shrikhand, and Hindi Royal Cinema.
+- **Song Lyrics Sync**: Tap-to-Sync on beat and multi-timestamp `.LRC` chorus import + `.SRT` import/export.
+- **Flexible HD Export**: Export captioned videos locally in Original, 1080p Full HD, 720p HD, or 480p Fast Mobile resolution with auto-saved browser drafts.
+- **Privacy-First & Zero Storage**: Original video files stay in temporary browser memory and are never permanently stored on servers.
+
+## Modular AI Creator Suite Roadmap
+1. Auto Captions (Live)
+2. Kinetic Typography (Lyric & motion text videos)
+3. Script to Video (Multi-scene creator videos)
+4. Text to Voice (Hindi, Gujarati & English voiceovers)
+5. Viral Effects (Newspaper highlight, flight map, breaking news templates)
+6. Audio Editor (Trim, cut, EQ, fade & noise cleanup)
+7. Background Remover (Transparent PNG cutout & green screen)
+8. Video Editor (Trim, split, crop, 9:16 / 16:9 resize, speed & filters)
+9. AI Studio (Creator presets & batch workflows)
+10. My Projects (Local session drafts & SRT manager)
+
+## Pricing
+- Free Tier: ₹0 (Free shared Cloud AI + Bring Your Own Free Groq API Key for ~100 fast requests/day + Offline PC mode).
+- Optional Pro Plan: Planned for advanced cloud workflows.
+
+## Primary URL
+- Website: https://signaturestudio.in/

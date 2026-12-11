@@ -10,6 +10,9 @@ import {
   Eye,
   EyeOff,
   Info,
+  AlertTriangle,
+  Cpu,
+  Music2,
 } from 'lucide-react'
 import { SHARED_DAILY_FREE_LIMIT, SHARED_MAX_CLIP_SECONDS } from '../utils/cloudTranscribe'
 
@@ -19,6 +22,9 @@ interface GroqKeyGuideModalProps {
   userKey: string
   onSaveKey: (key: string) => void
   sharedUsedToday: number
+  limitAlertReason?: string | null
+  onSwitchToOffline?: () => void
+  onOpenLyricsSync?: () => void
 }
 
 const GUIDE_STEPS = [
@@ -66,6 +72,9 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
   userKey,
   onSaveKey,
   sharedUsedToday,
+  limitAlertReason,
+  onSwitchToOffline,
+  onOpenLyricsSync,
 }) => {
   const [inputKey, setInputKey] = useState(userKey)
   const [showKey, setShowKey] = useState(false)
@@ -94,7 +103,7 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
       return
     }
     onSaveKey(trimmed)
-    setStatusMsg('Personal Free Groq API key saved locally! App daily limits unlocked.')
+    setStatusMsg('Personal Free Groq API key saved! Close this popup and click Auto Captions.')
   }
 
   const handleClear = () => {
@@ -115,12 +124,24 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-studio-border px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-studio-neon/15 text-studio-neon">
-              <KeyRound className="h-5 w-5" />
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                limitAlertReason
+                  ? 'bg-amber-400/15 text-amber-300'
+                  : 'bg-studio-neon/15 text-studio-neon'
+              }`}
+            >
+              {limitAlertReason ? (
+                <AlertTriangle className="h-5 w-5" />
+              ) : (
+                <KeyRound className="h-5 w-5" />
+              )}
             </div>
             <div>
               <h3 className="text-sm font-extrabold text-white sm:text-base">
-                Free Personal Cloud AI Key (BYOK)
+                {limitAlertReason
+                  ? 'Shared Cloud Limit Reached — Create Your Free Key'
+                  : 'Free Personal Cloud AI Key (BYOK)'}
               </h3>
               <p className="text-[11px] text-studio-cyan">
                 100% Free · No Credit Card · Faster & Higher Limits on Phone & PC
@@ -137,6 +158,50 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="space-y-5 overflow-y-auto p-5 text-xs">
+          {/* Auto-Triggered Limit Alert Banner */}
+          {limitAlertReason && (
+            <div className="space-y-2.5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-4">
+              <div className="flex items-start gap-2.5 text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <div>
+                  <p className="font-bold text-amber-100">{limitAlertReason}</p>
+                  <p className="mt-1 text-[11px] text-amber-200/85">
+                    Create your own free Groq API key below in 30 seconds to keep generating fast captions with zero waiting.
+                  </p>
+                </div>
+              </div>
+
+              {(onSwitchToOffline || onOpenLyricsSync) && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {onSwitchToOffline && (
+                    <button
+                      onClick={() => {
+                        onClose()
+                        onSwitchToOffline()
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-studio-cyan/50 bg-studio-bg px-3 py-1.5 text-[11px] font-bold text-studio-cyan hover:bg-studio-elevated"
+                    >
+                      <Cpu className="h-3.5 w-3.5" />
+                      Use Local Offline AI (PC)
+                    </button>
+                  )}
+                  {onOpenLyricsSync && (
+                    <button
+                      onClick={() => {
+                        onClose()
+                        onOpenLyricsSync()
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-[11px] font-bold text-white hover:border-studio-neon"
+                    >
+                      <Music2 className="h-3.5 w-3.5 text-studio-neon" />
+                      Use Lyrics Tap-to-Sync / .LRC
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Limits Comparison Card */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-studio-border bg-studio-bg p-3.5">
@@ -151,7 +216,7 @@ export const GroqKeyGuideModal: React.FC<GroqKeyGuideModalProps> = ({
               <ul className="mt-2 space-y-1 text-[11px] text-studio-muted">
                 <li>• {SHARED_DAILY_FREE_LIMIT} Cloud AI videos/day per device</li>
                 <li>• Max {SHARED_MAX_CLIP_SECONDS} sec clip length</li>
-                <li>• Auto-fallback if shared cloud is busy at peak times</li>
+                <li>• Shared by all free users — can fill up at peak times</li>
               </ul>
             </div>
 

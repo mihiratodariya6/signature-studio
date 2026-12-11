@@ -37,6 +37,8 @@ import {
   Crosshair,
   Type,
   KeyRound,
+  Save,
+  Film,
 } from 'lucide-react'
 import type { LocalMediaInfo } from './VideoWorkspace'
 import { GroqKeyGuideModal } from './GroqKeyGuideModal'
@@ -48,7 +50,6 @@ import {
   type CaptionSegment,
   type CaptionStyle,
   type ExportFormatOption,
-  type ExportSettings,
   type FontCategory,
   type TemplateCategory,
   type TimingSource,
@@ -67,6 +68,13 @@ import {
   saveStoredUserGroqKey,
   transcribeViaCloud,
 } from '../utils/cloudTranscribe'
+import {
+  buildMediaKey,
+  clearStudioDraft,
+  loadDraftState,
+  saveDraftMedia,
+  saveDraftState,
+} from '../utils/draftStorage'
 import { downloadSRT, parseSRT } from '../utils/srtExport'
 import { parseLrcContent } from '../utils/lrcParser'
 import {
@@ -106,6 +114,58 @@ type ModelChoice =
   | 'cloud-large'
   | 'Xenova/whisper-small'
   | 'Xenova/whisper-base'
+
+type ExportResolutionPreset = 'original' | '1080p' | '720p' | '480p'
+
+interface StudioExportOptions {
+  resolution: ExportResolutionPreset
+  fps: 24 | 30 | 60
+  mimeType: string
+}
+
+const RESOLUTION_PRESETS: Array<{
+  id: ExportResolutionPreset
+  label: string
+  hint: string
+  targetShortSide: number | null
+  bitrate: number
+}> = [
+  { id: 'original', label: 'Original Quality', hint: 'Same as uploaded video', targetShortSide: null, bitrate: 6_000_000 },
+  { id: '1080p', label: '1080p Full HD', hint: 'Best for Instagram Reels & YouTube', targetShortSide: 1080, bitrate: 5_500_000 },
+  { id: '720p', label: '720p HD', hint: 'Balanced quality & fast export', targetShortSide: 720, bitrate: 3_500_000 },
+  { id: '480p', label: '480p Fast Mobile', hint: 'Small file size for WhatsApp / Status', targetShortSide: 480, bitrate: 2_000_000 },
+]
+
+function computeExportDimensions(
+  srcW: number,
+  srcH: number,
+  preset: ExportResolutionPreset
+): { width: number; height: number } {
+  const safeW = Math.max(240, srcW || 720)
+  const safeH = Math.max(240, srcH || 1280)
+  const spec = RESOLUTION_PRESETS.find((r) => r.id === preset)
+  if (!spec || !spec.targetShortSide) {
+    return {
+      width: Math.round(safeW / 2) * 2,
+      height: Math.round(safeH / 2) * 2,
+    }
+  }
+  const shortSide = Math.min(safeW, safeH)
+  const scale = Math.min(1, spec.targetShortSide / shortSide)
+  return {
+    width: Math.max(240, Math.round((safeW * scale) / 2) * 2),
+    height: Math.max(240, Math.round((safeH * scale) / 2) * 2),
+  }
+}
+
+function buildBrandedExportFilename(originalName: string, extension: string): string {
+  const withoutExt = originalName.replace(/\.[^/.]+$/, '').trim() || 'video'
+  const cleanBase = withoutExt
+    .replace(/-?signaturestudio$/i, '')
+    .replace(/[^\w.-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'video'
+  return `${cleanBase}-signaturestudio.${extension}`
+}
 
 const TIMING_LABELS: Record<TimingSource, { label: string; tone: string }> = {
   'whisper-word': { label: 'Whisper Word', tone: 'text-studio-neon border-studio-neon/40' },
@@ -181,17 +241,30 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
   const cachedAudioRef = useRef<{ fileKey: string; samples: Float32Array } | null>(null)
   const cancelExportRef = useRef<boolean>(false)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const draftHydratedKeyRef = useRef<string>('')
 
-  // BYOK + Shared Daily Quota + Fallback Helper State
+  // BYOK + Shared Daily Quota + Auto-Popup State
   const [userGroqKey, setUserGroqKey] = useState<string>(() => getStoredUserGroqKey())
   const [sharedUsedToday, setSharedUsedToday] = useState<number>(() => getSharedCloudUsageToday())
   const [showKeyModal, setShowKeyModal] = useState<boolean>(false)
+  const [limitAlertReason, setLimitAlertReason] = useState<string | null>(null)
   const [showFallbackActions, setShowFallbackActions] = useState<boolean>(false)
+
+  // Auto-Save Draft Badge State
+  const [draftStatus, setDraftStatus] = useState<'idle' | 'restored' | 'saved' | 'cleared'>('idle')
+
+  const openKeyModal = (alertReason: string | null = null) => {
+    setLimitAlertReason(alertReason)
+    setShowKeyModal(true)
+  }
 
   const handleSaveUserKey = (key: string) => {
     saveStoredUserGroqKey(key)
     setUserGroqKey(key.trim())
-    if (key.trim()) setShowFallbackActions(false)
+    if (key.trim()) {
+      setShowFallbackActions(false)
+      setLimitAlertReason(null)
+    }
   }
 
   // Interactive drag & resize refs
@@ -333,16 +406,18 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
   const [isPlaying, setIsPlaying] = useState(false)
   const [displayTime, setDisplayTime] = useState(0)
 
+  // Export Modal + Resolution Settings
   const supportedFormats = useMemo(() => detectSupportedExportFormats(), [])
-  const [showExportMenu, setShowExportMenu] = useState(false)
-  const [exportSettings, setExportSettings] = useState<ExportSettings>(() => ({
-    scale: 1,
+  const [showExportModal, setShowExportModal] = useState(false)
+  const [exportOptions, setExportOptions] = useState<StudioExportOptions>(() => ({
+    resolution: '1080p',
     fps: 30,
     mimeType: supportedFormats[0]?.mimeType || '',
   }))
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [exportError, setExportError] = useState<string | null>(null)
+  const [exportSuccessNotice, setExportSuccessNotice] = useState<string | null>(null)
 
   const validationIssues = useMemo(
     () => validateSegments(segments, media?.duration),
@@ -354,12 +429,94 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     [validationIssues]
   )
 
+  const currentMediaKey = useMemo(
+    () => (media ? buildMediaKey(media.name, media.sizeMB, media.duration) : ''),
+    [media]
+  )
+
+  // Hydrate saved draft on page refresh (or save new video file into IndexedDB)
   useEffect(() => {
     cachedAudioRef.current = null
+    if (!media || !currentMediaKey) {
+      draftHydratedKeyRef.current = ''
+      return
+    }
+
+    let cancelled = false
+
+    const hydrateOrStoreMedia = async () => {
+      // Persist the active video file so browser refresh restores it automatically
+      await saveDraftMedia({
+        mediaKey: currentMediaKey,
+        file: media.file,
+        name: media.name,
+        sizeMB: media.sizeMB,
+        width: media.width,
+        height: media.height,
+        duration: media.duration,
+        aspectLabel: media.aspectLabel,
+      })
+
+      const saved = await loadDraftState()
+      if (cancelled) return
+
+      if (saved && saved.mediaKey === currentMediaKey) {
+        setHistory(createCaptionHistory(saved.segments || []))
+        if (saved.style) updateStyle(saved.style)
+        if (typeof saved.rawLyrics === 'string') setRawLyrics(saved.rawLyrics)
+        if (saved.language) setLanguage(saved.language)
+        if (saved.outputMode) setOutputMode(saved.outputMode)
+        if (saved.transcriptionMode) setTranscriptionMode(saved.transcriptionMode)
+        if (typeof saved.vocalEqFocus === 'boolean') setVocalEqFocus(saved.vocalEqFocus)
+        setDraftStatus('restored')
+      } else {
+        setDraftStatus('idle')
+      }
+
+      draftHydratedKeyRef.current = currentMediaKey
+    }
+
+    hydrateOrStoreMedia()
+
     return () => {
+      cancelled = true
       cachedAudioRef.current = null
     }
-  }, [media?.url])
+  }, [media, currentMediaKey, updateStyle])
+
+  // Auto-save editing draft (captions, style, lyrics, settings) smoothly whenever user edits
+  useEffect(() => {
+    if (!media || !currentMediaKey || draftHydratedKeyRef.current !== currentMediaKey) return
+    if (segments.length === 0 && !rawLyrics.trim() && style.presetName === DEFAULT_PLAIN_STYLE.presetName) {
+      return
+    }
+
+    const timer = window.setTimeout(async () => {
+      const ok = await saveDraftState({
+        mediaKey: currentMediaKey,
+        segments,
+        style,
+        rawLyrics,
+        language,
+        outputMode,
+        transcriptionMode,
+        vocalEqFocus,
+      })
+      if (ok) setDraftStatus('saved')
+    }, 450)
+
+    return () => window.clearTimeout(timer)
+  }, [
+    media,
+    currentMediaKey,
+    segments,
+    style,
+    rawLyrics,
+    language,
+    outputMode,
+    transcriptionMode,
+    vocalEqFocus,
+  ])
 
   useEffect(() => {
     const wWorker = new Worker(new URL('../workers/whisperWorker.ts', import.meta.url), {
@@ -638,7 +795,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     return extracted.samples
   }
 
-  // Starts Local Offline Whisper (used directly or as PC Smart Auto-Fallback)
   const startLocalWhisperWorker = (
     audio: Float32Array,
     localModel: 'Xenova/whisper-small' | 'Xenova/whisper-base',
@@ -659,6 +815,21 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     })
   }
 
+  const triggerOfflineFallbackOnPC = async () => {
+    if (!media) return
+    setModelId('Xenova/whisper-small')
+    try {
+      setAiStatus('extracting')
+      setAiProgress(8)
+      setAiMessage('Preparing audio for Local Offline AI on PC...')
+      const audio = await getOrExtractAudio()
+      startLocalWhisperWorker(audio, 'Xenova/whisper-small', 'Starting Local Offline Whisper...')
+    } catch (err) {
+      setAiStatus('error')
+      setAiMessage(err instanceof Error ? err.message : 'Audio extraction failed.')
+    }
+  }
+
   const handleGenerateCaptions = async () => {
     if (!media) return
     setShowFallbackActions(false)
@@ -670,72 +841,35 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       const hasOwnKey = Boolean(userGroqKey)
       const currentSharedUsed = getSharedCloudUsageToday()
 
-      // Enforce safe shared quota (5 videos/day & 90s clip) only when user has no own key
+      // Shared Free Tier Checks -> Auto-Open "Create Free API Key" Popup
       if (!hasOwnKey) {
         if (media.duration > SHARED_MAX_CLIP_SECONDS + 5) {
-          if (!mobile) {
-            try {
-              setAiStatus('extracting')
-              setAiProgress(8)
-              const samples = await getOrExtractAudio()
-              startLocalWhisperWorker(
-                samples,
-                'Xenova/whisper-small',
-                `Clip is over ${SHARED_MAX_CLIP_SECONDS}s shared limit — auto-switched to Local Offline AI on PC...`
-              )
-              return
-            } catch (err) {
-              setAiStatus('error')
-              setAiMessage(err instanceof Error ? err.message : 'Audio extraction failed.')
-              return
-            }
-          } else {
-            setAiStatus('error')
-            setAiMessage(
-              `Shared Free Tier supports clips up to ${SHARED_MAX_CLIP_SECONDS}s. Add your own free Groq API key (30 sec setup) for longer videos!`
-            )
-            setShowFallbackActions(true)
-            return
-          }
+          const reason = `This video is longer than the ${SHARED_MAX_CLIP_SECONDS}-second Shared Free Tier limit.`
+          setAiStatus('error')
+          setAiMessage(`${reason} Create your own free Groq API key to process longer videos!`)
+          setShowFallbackActions(true)
+          openKeyModal(reason)
+          return
         }
 
         if (currentSharedUsed >= SHARED_DAILY_FREE_LIMIT) {
-          if (!mobile) {
-            try {
-              setAiStatus('extracting')
-              setAiProgress(8)
-              const samples = await getOrExtractAudio()
-              startLocalWhisperWorker(
-                samples,
-                'Xenova/whisper-small',
-                `Daily shared Cloud limit (${SHARED_DAILY_FREE_LIMIT}/${SHARED_DAILY_FREE_LIMIT}) reached — auto-switched to Local Offline AI on PC...`
-              )
-              return
-            } catch (err) {
-              setAiStatus('error')
-              setAiMessage(err instanceof Error ? err.message : 'Audio extraction failed.')
-              return
-            }
-          } else {
-            setAiStatus('error')
-            setAiMessage(
-              `Today's shared free quota (${SHARED_DAILY_FREE_LIMIT}/${SHARED_DAILY_FREE_LIMIT}) is full. Add your own free Groq API key for ~100 fast videos/day, or use Lyrics Sync!`
-            )
-            setShowFallbackActions(true)
-            return
-          }
+          const reason = `You used all ${SHARED_DAILY_FREE_LIMIT}/${SHARED_DAILY_FREE_LIMIT} shared free Cloud videos for today.`
+          setAiStatus('error')
+          setAiMessage(`${reason} Add your own free Groq API key for ~100 fast videos/day!`)
+          setShowFallbackActions(true)
+          openKeyModal(reason)
+          return
         }
       }
 
       const controller = new AbortController()
       abortControllerRef.current = controller
-      let samples: Float32Array | null = null
 
       try {
         setAiStatus('extracting')
         setAiProgress(8)
         setAiMessage('Extracting lightweight audio for Cloud AI...')
-        samples = await getOrExtractAudio()
+        const samples = await getOrExtractAudio()
 
         const cacheKey = [
           media.name,
@@ -782,24 +916,22 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         )
         setActiveTab('style')
       } catch (err) {
-        // Smart Auto-Fallback on HTTP 429 Rate Limit
+        // Auto-Popup immediately when main API hits HTTP 429 Rate Limit due to high traffic
         if (err instanceof CloudTranscribeError && err.isRateLimit) {
-          if (!mobile && samples) {
-            startLocalWhisperWorker(
-              samples,
-              'Xenova/whisper-small',
-              'Cloud AI busy (Rate Limit) — auto-switching to Local Offline Whisper on PC...'
-            )
-            return
-          }
           const waitHint = err.retryAfterSec
             ? `~${err.retryAfterSec} seconds`
             : '1 minute'
+          const reason = hasOwnKey
+            ? `Your Groq API key hit its temporary rate limit. Retry in ${waitHint}.`
+            : `Main Cloud API is full right now due to high user traffic (Rate Limit).`
           setAiStatus('error')
           setAiMessage(
-            `Cloud AI is busy right now (Rate Limit). Try again in ${waitHint}, paste your own free Groq API key, or use Lyrics Tap-to-Sync / .LRC.`
+            hasOwnKey
+              ? `${reason} You can also switch to Local Offline (PC) or Lyrics Sync.`
+              : `${reason} Create your own free Groq API key (takes 30 sec) for instant access!`
           )
           setShowFallbackActions(true)
+          openKeyModal(reason)
           return
         }
 
@@ -1248,15 +1380,17 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
     cancelExportRef.current = false
     setExportError(null)
+    setExportSuccessNotice(null)
     setIsExporting(true)
     setExportProgress(1)
-    setShowExportMenu(false)
+    setShowExportModal(false)
 
     let exportVideo: HTMLVideoElement | null = null
     let audioCtx: AudioContext | null = null
     let combinedStream: MediaStream | null = null
     let recorder: MediaRecorder | null = null
     let drawRaf = 0
+    let exportedFileName = ''
 
     try {
       exportVideo = document.createElement('video')
@@ -1271,10 +1405,13 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         exportVideo.onerror = () => reject(new Error('Failed to load video stream for export.'))
       })
 
-      const srcW = exportVideo.videoWidth || 720
-      const srcH = exportVideo.videoHeight || 1280
-      const outW = Math.max(240, Math.round((srcW * exportSettings.scale) / 2) * 2)
-      const outH = Math.max(240, Math.round((srcH * exportSettings.scale) / 2) * 2)
+      const srcW = exportVideo.videoWidth || media.width || 720
+      const srcH = exportVideo.videoHeight || media.height || 1280
+      const { width: outW, height: outH } = computeExportDimensions(
+        srcW,
+        srcH,
+        exportOptions.resolution
+      )
 
       const canvas = document.createElement('canvas')
       canvas.width = outW
@@ -1290,7 +1427,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       const destNode = audioCtx.createMediaStreamDestination()
       sourceNode.connect(destNode)
 
-      const canvasStream = canvas.captureStream(exportSettings.fps)
+      const canvasStream = canvas.captureStream(exportOptions.fps)
       const combinedTracks = [
         ...canvasStream.getVideoTracks(),
         ...destNode.stream.getAudioTracks(),
@@ -1298,12 +1435,12 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       combinedStream = new MediaStream(combinedTracks)
 
       const chosenMime =
-        exportSettings.mimeType && MediaRecorder.isTypeSupported(exportSettings.mimeType)
-          ? exportSettings.mimeType
+        exportOptions.mimeType && MediaRecorder.isTypeSupported(exportOptions.mimeType)
+          ? exportOptions.mimeType
           : supportedFormats[0]?.mimeType || ''
 
-      const targetBitrate =
-        exportSettings.scale === 1 ? 5_500_000 : exportSettings.scale === 0.75 ? 3_500_000 : 2_000_000
+      const resSpec = RESOLUTION_PRESETS.find((r) => r.id === exportOptions.resolution)
+      const targetBitrate = resSpec?.bitrate ?? 5_500_000
 
       recorder = new MediaRecorder(
         combinedStream,
@@ -1315,21 +1452,24 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         if (e.data.size > 0) chunks.push(e.data)
       }
 
-      const exportPromise = new Promise<void>((resolve, reject) => {
-        if (!recorder) return resolve()
+      const exportPromise = new Promise<boolean>((resolve, reject) => {
+        if (!recorder) return resolve(false)
         recorder.onerror = () => reject(new Error('Browser video encoder encountered an error.'))
         recorder.onstop = () => {
           if (!cancelExportRef.current && chunks.length > 0) {
             const ext = chosenMime.includes('mp4') ? 'mp4' : 'webm'
+            exportedFileName = buildBrandedExportFilename(media.name, ext)
             const blob = new Blob(chunks, { type: chosenMime || 'video/webm' })
             const url = URL.createObjectURL(blob)
             const a = document.createElement('a')
             a.href = url
-            a.download = `${media.name.replace(/\.[^/.]+$/, '')}-captioned.${ext}`
+            a.download = exportedFileName
             a.click()
             setTimeout(() => URL.revokeObjectURL(url), 1000)
+            resolve(true)
+            return
           }
-          resolve()
+          resolve(false)
         }
       })
 
@@ -1362,7 +1502,14 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       recorder.start(250)
       await exportVideo.play()
       drawFrame()
-      await exportPromise
+      const didFinish = await exportPromise
+
+      // Clear auto-saved temporary draft once video is exported successfully
+      if (didFinish) {
+        await clearStudioDraft()
+        setDraftStatus('cleared')
+        setExportSuccessNotice(`Exported "${exportedFileName}" (${outW}×${outH})! Auto-saved draft cleared.`)
+      }
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Video export failed.')
     } finally {
@@ -1388,6 +1535,12 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     aiStatus === 'aligning'
 
   const remainingShared = Math.max(0, SHARED_DAILY_FREE_LIMIT - sharedUsedToday)
+  const previewExt = (exportOptions.mimeType || supportedFormats[0]?.mimeType || '').includes('mp4')
+    ? 'mp4'
+    : 'webm'
+  const previewFileName = media
+    ? buildBrandedExportFilename(media.name, previewExt)
+    : `video-signaturestudio.${previewExt}`
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 pt-4 sm:px-6">
@@ -1402,9 +1555,23 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
             Dashboard
           </button>
           <div>
-            <h2 className="text-sm font-extrabold text-white sm:text-base">
-              Auto Caption & Lyrics Studio
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-extrabold text-white sm:text-base">
+                Auto Caption & Lyrics Studio
+              </h2>
+              {draftStatus === 'saved' && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-studio-neon/35 bg-studio-neon/10 px-2 py-0.5 text-[10px] font-bold text-studio-neon">
+                  <Save className="h-2.5 w-2.5" />
+                  Draft Auto-Saved
+                </span>
+              )}
+              {draftStatus === 'restored' && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-studio-cyan/40 bg-studio-cyan/10 px-2 py-0.5 text-[10px] font-bold text-studio-cyan">
+                  <CheckCircle2 className="h-2.5 w-2.5" />
+                  Draft Restored
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-studio-cyan">
               Plain Default · {ALL_CAPTION_TEMPLATES.length} Pro Templates · {CAPTION_FONTS.length} Fonts · Mixed-Font Build
             </p>
@@ -1414,7 +1581,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         <div className="relative flex flex-wrap items-center gap-2">
           {/* BYOK / Create Your Free API Key Button */}
           <button
-            onClick={() => setShowKeyModal(true)}
+            onClick={() => openKeyModal(null)}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
               userGroqKey
                 ? 'border-studio-neon/50 bg-studio-neon/10 text-studio-neon hover:bg-studio-neon/20'
@@ -1429,20 +1596,16 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
           <button
             disabled={!segments.length}
-            onClick={() => downloadSRT(segments, media?.name)}
+            onClick={() =>
+              downloadSRT(
+                segments,
+                media ? buildBrandedExportFilename(media.name, 'srt') : 'captions-signaturestudio.srt'
+              )
+            }
             className="inline-flex items-center gap-1.5 rounded-xl border border-studio-border bg-studio-elevated px-3.5 py-2 text-xs font-bold text-white transition hover:border-studio-cyan disabled:opacity-40"
           >
             <FileText className="h-4 w-4 text-studio-cyan" />
             Export .SRT
-          </button>
-
-          <button
-            disabled={!media || isExporting}
-            onClick={() => setShowExportMenu((v) => !v)}
-            title="Export format, resolution & FPS"
-            className="inline-flex items-center justify-center rounded-xl border border-studio-border bg-studio-bg p-2 text-studio-muted transition hover:border-studio-cyan hover:text-white disabled:opacity-40"
-          >
-            <Settings2 className="h-4 w-4" />
           </button>
 
           {isExporting ? (
@@ -1458,100 +1621,30 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
           ) : (
             <button
               disabled={!media}
-              onClick={handleExportVideo}
+              onClick={() => setShowExportModal(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-studio-neon px-4 py-2 text-xs font-extrabold text-studio-bg shadow-[0_0_20px_-4px_rgba(34,255,136,0.5)] transition hover:brightness-110 disabled:opacity-40"
             >
               <Download className="h-4 w-4" />
               Export Video
             </button>
           )}
-
-          {showExportMenu && (
-            <div className="absolute right-0 top-12 z-40 w-72 rounded-2xl border border-studio-border bg-studio-surface p-4 text-xs shadow-2xl">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="font-bold text-white">Browser Export Settings</span>
-                <button
-                  onClick={() => setShowExportMenu(false)}
-                  className="text-studio-muted hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
-                    Supported Format
-                  </label>
-                  <select
-                    value={exportSettings.mimeType}
-                    onChange={(e) =>
-                      setExportSettings({ ...exportSettings, mimeType: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5 text-white"
-                  >
-                    {supportedFormats.length > 0 ? (
-                      supportedFormats.map((fmt) => (
-                        <option key={fmt.mimeType} value={fmt.mimeType}>
-                          {fmt.label}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="">Default Browser Format</option>
-                    )}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
-                      Resolution
-                    </label>
-                    <select
-                      value={exportSettings.scale}
-                      onChange={(e) =>
-                        setExportSettings({
-                          ...exportSettings,
-                          scale: parseFloat(e.target.value) as 1 | 0.75 | 0.5,
-                        })
-                      }
-                      className="w-full rounded-lg border border-studio-border bg-studio-bg px-2 py-1.5 text-white"
-                    >
-                      <option value={1}>Original (100%)</option>
-                      <option value={0.75}>High (75%)</option>
-                      <option value={0.5}>Fast Mobile (50%)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
-                      Frame Rate
-                    </label>
-                    <select
-                      value={exportSettings.fps}
-                      onChange={(e) =>
-                        setExportSettings({
-                          ...exportSettings,
-                          fps: parseInt(e.target.value, 10) as 24 | 30 | 60,
-                        })
-                      }
-                      className="w-full rounded-lg border border-studio-border bg-studio-bg px-2 py-1.5 text-white"
-                    >
-                      <option value={24}>24 FPS</option>
-                      <option value={30}>30 FPS</option>
-                      <option value={60}>60 FPS</option>
-                    </select>
-                  </div>
-                </div>
-
-                <p className="text-[10px] leading-relaxed text-studio-muted">
-                  Export runs locally via MediaRecorder. Keep this tab open while rendering.
-                </p>
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      {exportSuccessNotice && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-studio-neon/40 bg-studio-neon/10 px-4 py-2.5 text-xs text-studio-neon">
+          <span className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {exportSuccessNotice}
+          </span>
+          <button
+            onClick={() => setExportSuccessNotice(null)}
+            className="text-studio-neon/80 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {exportError && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
@@ -1777,15 +1870,14 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                     </div>
                   )}
 
-                  {/* Phone Smart Fallback Quick Actions */}
                   {showFallbackActions && (
                     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-studio-cyan/30 bg-studio-bg/90 p-2.5 text-[11px]">
                       <button
-                        onClick={() => setShowKeyModal(true)}
+                        onClick={() => openKeyModal(limitAlertReason)}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-studio-neon px-3 py-1.5 font-extrabold text-studio-bg"
                       >
                         <KeyRound className="h-3.5 w-3.5" />
-                        Add Free Own Key (30s Guide)
+                        Create Free Own Key (30s)
                       </button>
                       <button
                         onClick={() => {
@@ -2955,13 +3047,170 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         </div>
       )}
 
-      {/* BYOK & Step-by-Step Groq Guide Modal */}
+      {/* Export Resolution & Branded Filename Modal */}
+      {showExportModal && media && (
+        <div
+          onClick={() => setShowExportModal(false)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-studio-border bg-studio-surface shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-studio-border px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-studio-neon/15 text-studio-neon">
+                  <Settings2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">Export Video Settings</h3>
+                  <p className="text-[11px] text-studio-cyan">Choose quality before rendering</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowExportModal(false)}
+                className="rounded-lg p-1.5 text-studio-muted hover:bg-studio-elevated hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5 text-xs">
+              {/* Resolution Presets */}
+              <div>
+                <label className="mb-2 block text-[10px] font-bold uppercase text-studio-neon">
+                  Select Export Resolution
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {RESOLUTION_PRESETS.map((preset) => {
+                    const dims = computeExportDimensions(media.width, media.height, preset.id)
+                    const active = exportOptions.resolution === preset.id
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          setExportOptions((prev) => ({ ...prev, resolution: preset.id }))
+                        }
+                        className={`rounded-xl border p-2.5 text-left transition ${
+                          active
+                            ? 'border-studio-neon bg-studio-neon/10'
+                            : 'border-studio-border bg-studio-bg hover:border-studio-cyan/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-extrabold text-white">{preset.label}</span>
+                        </div>
+                        <span className="mt-0.5 block font-mono text-[10px] text-studio-cyan">
+                          {dims.width} × {dims.height}
+                        </span>
+                        <span className="mt-0.5 block text-[9px] text-studio-muted">
+                          {preset.hint}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* FPS & Format */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
+                    Frame Rate (FPS)
+                  </label>
+                  <select
+                    value={exportOptions.fps}
+                    onChange={(e) =>
+                      setExportOptions((prev) => ({
+                        ...prev,
+                        fps: parseInt(e.target.value, 10) as 24 | 30 | 60,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white"
+                  >
+                    <option value={24}>24 FPS (Cinema)</option>
+                    <option value={30}>30 FPS (Standard)</option>
+                    <option value={60}>60 FPS (Ultra Smooth)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
+                    Video Format
+                  </label>
+                  <select
+                    value={exportOptions.mimeType}
+                    onChange={(e) =>
+                      setExportOptions((prev) => ({ ...prev, mimeType: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white"
+                  >
+                    {supportedFormats.length > 0 ? (
+                      supportedFormats.map((fmt) => (
+                        <option key={fmt.mimeType} value={fmt.mimeType}>
+                          {fmt.label}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="">Default Browser Format</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              {/* Output File Name Preview */}
+              <div className="rounded-xl border border-studio-border bg-studio-bg p-3">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-studio-muted">
+                  <Film className="h-3 w-3 text-studio-neon" /> Output File Name
+                </span>
+                <p className="mt-1 truncate font-mono text-xs font-bold text-white">
+                  {previewFileName}
+                </p>
+              </div>
+
+              <p className="text-[10px] leading-relaxed text-studio-muted">
+                Keep this tab open until export finishes. Once exported, your temporary auto-saved draft will clear automatically.
+              </p>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowExportModal(false)}
+                  className="rounded-xl border border-studio-border bg-studio-bg px-4 py-2.5 text-xs font-bold text-studio-muted hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportVideo}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-studio-neon px-4 py-2.5 text-xs font-extrabold text-studio-bg shadow-[0_0_20px_-4px_rgba(34,255,136,0.5)] transition hover:brightness-110"
+                >
+                  <Download className="h-4 w-4" />
+                  Start Export ({exportOptions.resolution})
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BYOK & Auto-Popup Limit Modal */}
       <GroqKeyGuideModal
         isOpen={showKeyModal}
-        onClose={() => setShowKeyModal(false)}
+        onClose={() => {
+          setShowKeyModal(false)
+          setLimitAlertReason(null)
+        }}
         userKey={userGroqKey}
         onSaveKey={handleSaveUserKey}
         sharedUsedToday={sharedUsedToday}
+        limitAlertReason={limitAlertReason}
+        onSwitchToOffline={!isMobileDevice() ? triggerOfflineFallbackOnPC : undefined}
+        onOpenLyricsSync={() => {
+          setActiveTab('lyrics')
+          setShowFallbackActions(false)
+        }}
       />
     </div>
   )
