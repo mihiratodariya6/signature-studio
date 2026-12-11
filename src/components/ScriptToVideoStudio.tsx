@@ -137,7 +137,7 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number): s
 
 export const ScriptToVideoStudio: React.FC<ScriptToVideoStudioProps> = ({ onBack }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const imageCacheRef = useRef>(new Map())
+  const imageCacheRef = useRef(new Map<string, HTMLImageElement>())
   const sceneImageInputRef = useRef<HTMLInputElement>(null)
   const activeUploadSceneIdRef = useRef<string | null>(null)
   const cancelExportRef = useRef(false)

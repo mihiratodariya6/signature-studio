@@ -297,7 +297,7 @@ export default function App() {
     setShowAppModal(true)
   }
 
-  const isInfoPage = view !== 'dashboard' && view !== 'captions' && view !== 'kinetic'
+  const isInfoPage = view !== 'dashboard' && view !== 'captions' && view !== 'kinetic' && view !== 'script'
 
   return (
     <div className="min-h-screen bg-studio-bg pb-24 text-white lg:pb-12">
