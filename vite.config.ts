@@ -9,7 +9,8 @@ function groqDevApiPlugin(groqApiKey: string): Plugin {
       server.middlewares.use('/api/transcribe', async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', '*')
         res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-groq-key')
+        res.setHeader('Access-Control-Expose-Headers', 'retry-after')
 
         if (req.method === 'OPTIONS') {
           res.statusCode = 204
@@ -24,12 +25,16 @@ function groqDevApiPlugin(groqApiKey: string): Plugin {
           return
         }
 
-        if (!groqApiKey) {
+        const rawUserKey = req.headers['x-user-groq-key']
+        const userKey = typeof rawUserKey === 'string' ? rawUserKey.trim() : ''
+        const activeKey = userKey || groqApiKey
+
+        if (!activeKey) {
           res.statusCode = 500
           res.setHeader('Content-Type', 'application/json')
           res.end(
             JSON.stringify({
-              error: 'GROQ_API_KEY not found in .env.local. Add it and restart npm run dev.',
+              error: 'GROQ_API_KEY not found in .env.local. Add it or paste your own free key in Studio.',
             })
           )
           return
@@ -82,9 +87,14 @@ function groqDevApiPlugin(groqApiKey: string): Plugin {
 
           const groqRes = await fetch(groqEndpoint, {
             method: 'POST',
-            headers: { Authorization: `Bearer ${groqApiKey}` },
+            headers: { Authorization: `Bearer ${activeKey}` },
             body: form,
           })
+
+          const retryAfter = groqRes.headers.get('retry-after')
+          if (retryAfter) {
+            res.setHeader('retry-after', retryAfter)
+          }
 
           const rawText = await groqRes.text()
           res.statusCode = groqRes.status

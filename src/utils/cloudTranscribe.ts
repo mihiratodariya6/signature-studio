@@ -10,6 +10,77 @@ import { encodeFloat32ToWavBlob } from './audioExtract'
 import { estimateWordTimings, sanitizeAndRepairSegments } from './captionValidation'
 import { cleanIndicText, transliterateToEnglishABC } from './transliterate'
 
+const USER_KEY_STORAGE = 'sig_studio_user_groq_key'
+const SHARED_USAGE_STORAGE = 'sig_studio_shared_cloud_usage'
+
+export const SHARED_DAILY_FREE_LIMIT = 5
+export const SHARED_MAX_CLIP_SECONDS = 90
+
+export class CloudTranscribeError extends Error {
+  status: number
+  isRateLimit: boolean
+  retryAfterSec?: number
+
+  constructor(message: string, status: number, retryAfterSec?: number) {
+    super(message)
+    this.name = 'CloudTranscribeError'
+    this.status = status
+    this.isRateLimit = status === 429
+    this.retryAfterSec = retryAfterSec
+  }
+}
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+}
+
+export function getStoredUserGroqKey(): string {
+  try {
+    return (localStorage.getItem(USER_KEY_STORAGE) || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+export function saveStoredUserGroqKey(key: string): void {
+  try {
+    const clean = key.trim()
+    if (clean) localStorage.setItem(USER_KEY_STORAGE, clean)
+    else localStorage.removeItem(USER_KEY_STORAGE)
+  } catch {
+    // ignore storage errors in private browsing
+  }
+}
+
+function getTodayDateKey(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+export function getSharedCloudUsageToday(): number {
+  try {
+    const raw = localStorage.getItem(SHARED_USAGE_STORAGE)
+    if (!raw) return 0
+    const parsed = JSON.parse(raw) as { date?: string; count?: number }
+    return parsed.date === getTodayDateKey() ? parsed.count || 0 : 0
+  } catch {
+    return 0
+  }
+}
+
+export function incrementSharedCloudUsageToday(): number {
+  const next = getSharedCloudUsageToday() + 1
+  try {
+    localStorage.setItem(
+      SHARED_USAGE_STORAGE,
+      JSON.stringify({ date: getTodayDateKey(), count: next })
+    )
+  } catch {
+    // ignore storage errors
+  }
+  return next
+}
+
 interface GroqWord {
   word: string
   start: number
@@ -38,6 +109,8 @@ export interface CloudTranscribeParams {
   outputMode: CaptionOutputMode
   transcriptionMode: TranscriptionMode
   model: 'whisper-large-v3-turbo' | 'whisper-large-v3'
+  cacheKey?: string
+  userApiKey?: string
   signal?: AbortSignal
   onProgress?: (progress: number, message: string) => void
 }
@@ -45,7 +118,11 @@ export interface CloudTranscribeParams {
 export interface CloudTranscribeResult {
   segments: CaptionSegment[]
   timingSource: TimingSource
+  fromCache?: boolean
 }
+
+// Same-video in-memory cache prevents accidental duplicate API calls on the same clip
+const SESSION_CAPTION_CACHE = new Map<string, CloudTranscribeResult>()
 
 export async function transcribeViaCloud(
   params: CloudTranscribeParams
@@ -57,13 +134,26 @@ export async function transcribeViaCloud(
     outputMode,
     transcriptionMode,
     model,
+    cacheKey,
+    userApiKey,
     signal,
     onProgress,
   } = params
 
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || ''
+  if (cacheKey && SESSION_CAPTION_CACHE.has(cacheKey)) {
+    const cached = SESSION_CAPTION_CACHE.get(cacheKey)!
+    onProgress?.(100, 'Loaded instant cached captions (0 API quota used)!')
+    return {
+      segments: cached.segments.map((s) => ({ ...s, words: s.words.map((w) => ({ ...w })) })),
+      timingSource: cached.timingSource,
+      fromCache: true,
+    }
+  }
 
-  // Chunk into ~85s slices (~2.7 MB WAV each) so even long videos stay inside Vercel's 4.5 MB body cap
+  const apiBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || ''
+
+  // Chunk into ~85s slices (~2.7 MB WAV each) to stay under serverless limits
   const slices = buildSafeAudioChunks(samples, 16000, 85, 2)
   const stripUrdu = outputMode === 'original' && (language === 'hi' || language === 'gu')
   const wordsPerGroup = transcriptionMode === 'song' ? 5 : 4
@@ -82,7 +172,9 @@ export async function transcribeViaCloud(
       basePct,
       slices.length > 1
         ? `Cloud AI: processing part ${sIdx + 1} of ${slices.length}...`
-        : 'Cloud AI: generating exact word-by-word captions...'
+        : userApiKey
+          ? 'Your Groq Key: generating exact word-by-word captions...'
+          : 'Cloud AI: generating exact word-by-word captions...'
     )
 
     const wavBlob = encodeFloat32ToWavBlob(slice.samples, 16000)
@@ -93,20 +185,29 @@ export async function transcribeViaCloud(
       model,
     })
 
+    const headers: Record<string, string> = {
+      'Content-Type': 'audio/wav',
+    }
+    if (userApiKey?.trim()) {
+      headers['x-user-groq-key'] = userApiKey.trim()
+    }
+
     const res = await fetch(`${apiBase}/api/transcribe?${query.toString()}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'audio/wav' },
+      headers,
       body: wavBlob,
       signal,
     })
 
     const data = (await res.json().catch(() => ({}))) as GroqVerboseResponse
     if (!res.ok) {
+      const retryHeader = res.headers.get('retry-after')
+      const retryAfterSec = retryHeader ? parseInt(retryHeader, 10) || undefined : undefined
       const errMsg =
         typeof data.error === 'string'
           ? data.error
           : data.error?.message || `Cloud AI error (HTTP ${res.status})`
-      throw new Error(errMsg)
+      throw new CloudTranscribeError(errMsg, res.status, retryAfterSec)
     }
 
     let maxEnd = committedBoundary
@@ -172,6 +273,8 @@ export async function transcribeViaCloud(
     )
   }
 
+  let finalResult: CloudTranscribeResult
+
   if (gotWordTimestamps && allWords.length > 0) {
     const grouped: CaptionSegment[] = []
     let current: typeof allWords = []
@@ -215,14 +318,24 @@ export async function transcribeViaCloud(
     }
     flush()
 
-    return {
+    finalResult = {
       segments: sanitizeAndRepairSegments(grouped, duration),
       timingSource: 'whisper-word',
     }
+  } else {
+    finalResult = {
+      segments: sanitizeAndRepairSegments(fallbackSegments, duration),
+      timingSource: 'whisper-chunk',
+    }
   }
 
-  return {
-    segments: sanitizeAndRepairSegments(fallbackSegments, duration),
-    timingSource: 'whisper-chunk',
+  if (cacheKey && finalResult.segments.length > 0) {
+    if (SESSION_CAPTION_CACHE.size > 15) {
+      const firstKey = SESSION_CAPTION_CACHE.keys().next().value
+      if (firstKey) SESSION_CAPTION_CACHE.delete(firstKey)
+    }
+    SESSION_CAPTION_CACHE.set(cacheKey, finalResult)
   }
+
+  return finalResult
 }

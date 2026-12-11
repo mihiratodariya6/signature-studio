@@ -36,8 +36,10 @@ import {
   Move,
   Crosshair,
   Type,
+  KeyRound,
 } from 'lucide-react'
 import type { LocalMediaInfo } from './VideoWorkspace'
+import { GroqKeyGuideModal } from './GroqKeyGuideModal'
 import {
   CAPTION_FONTS,
   DEFAULT_PLAIN_STYLE,
@@ -54,7 +56,17 @@ import {
 } from '../types/captions'
 import { ALL_CAPTION_TEMPLATES, TEMPLATE_CATEGORIES } from '../data/captionTemplates'
 import { extractAudioDetailed } from '../utils/audioExtract'
-import { transcribeViaCloud } from '../utils/cloudTranscribe'
+import {
+  CloudTranscribeError,
+  SHARED_DAILY_FREE_LIMIT,
+  SHARED_MAX_CLIP_SECONDS,
+  getSharedCloudUsageToday,
+  getStoredUserGroqKey,
+  incrementSharedCloudUsageToday,
+  isMobileDevice,
+  saveStoredUserGroqKey,
+  transcribeViaCloud,
+} from '../utils/cloudTranscribe'
 import { downloadSRT, parseSRT } from '../utils/srtExport'
 import { parseLrcContent } from '../utils/lrcParser'
 import {
@@ -170,6 +182,18 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
   const cancelExportRef = useRef<boolean>(false)
   const abortControllerRef = useRef<AbortController | null>(null)
 
+  // BYOK + Shared Daily Quota + Fallback Helper State
+  const [userGroqKey, setUserGroqKey] = useState<string>(() => getStoredUserGroqKey())
+  const [sharedUsedToday, setSharedUsedToday] = useState<number>(() => getSharedCloudUsageToday())
+  const [showKeyModal, setShowKeyModal] = useState<boolean>(false)
+  const [showFallbackActions, setShowFallbackActions] = useState<boolean>(false)
+
+  const handleSaveUserKey = (key: string) => {
+    saveStoredUserGroqKey(key)
+    setUserGroqKey(key.trim())
+    if (key.trim()) setShowFallbackActions(false)
+  }
+
   // Interactive drag & resize refs
   const lastBoundsRef = useRef<CaptionBounds | null>(null)
   const interactionRef = useRef<{
@@ -222,7 +246,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
   const handleUndo = useCallback(() => setHistory((h) => undoCaptionHistory(h)), [])
   const handleRedo = useCallback(() => setHistory((h) => redoCaptionHistory(h)), [])
 
-  // Start with Default (Plain Text) so pure lyrics work out of the box; 108 templates 1 click away
   const [style, setStyle] = useState<CaptionStyle>(DEFAULT_PLAIN_STYLE)
   const [activeTab, setActiveTab] = useState<'style' | 'timeline' | 'lyrics'>('style')
   const [styleSection, setStyleSection] = useState<'templates' | 'fonts' | 'customize'>('templates')
@@ -261,7 +284,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
   const applyTemplate = (preset: CaptionStyle) => {
     updateStyle((prev) => ({
       ...preset,
-      // Keep user's custom dragged X/Y unless switching to a centered Plain lyric preset
       positionX: preset.templateCategory === 'plain' ? preset.positionX : prev.positionX,
       positionY: preset.templateCategory === 'plain' ? preset.positionY : prev.positionY,
     }))
@@ -290,32 +312,27 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     })
   }, [fontCategory, fontSearch])
 
-  // Expanded per-word timing editor + Search/Replace state
   const [expandedWordSegId, setExpandedWordSegId] = useState<string | null>(null)
   const [showSearchBar, setShowSearchBar] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [replaceQuery, setReplaceQuery] = useState<string>('')
   const [batchNotice, setBatchNotice] = useState<string>('')
 
-  // Song Lyrics Tap-to-Sync state
   const [rawLyrics, setRawLyrics] = useState<string>('')
   const [isTapSyncing, setIsTapSyncing] = useState<boolean>(false)
   const [syncLines, setSyncLines] = useState<string[]>([])
   const [syncCursor, setSyncCursor] = useState<number>(0)
   const [syncNotice, setSyncNotice] = useState<string>('')
 
-  // AI & Alignment status
   const [aiStatus, setAiStatus] = useState<
     'idle' | 'extracting' | 'loading' | 'transcribing' | 'aligning' | 'done' | 'error'
   >('idle')
   const [aiMessage, setAiMessage] = useState<string>('')
   const [aiProgress, setAiProgress] = useState<number>(0)
 
-  // Throttled playback UI state
   const [isPlaying, setIsPlaying] = useState(false)
   const [displayTime, setDisplayTime] = useState(0)
 
-  // Export state
   const supportedFormats = useMemo(() => detectSupportedExportFormats(), [])
   const [showExportMenu, setShowExportMenu] = useState(false)
   const [exportSettings, setExportSettings] = useState<ExportSettings>(() => ({
@@ -344,7 +361,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     }
   }, [media?.url])
 
-  // Initialize Whisper & Alignment Web Workers
   useEffect(() => {
     const wWorker = new Worker(new URL('../workers/whisperWorker.ts', import.meta.url), {
       type: 'module',
@@ -418,7 +434,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     }
   }, [commitSegments])
 
-  // Keyboard shortcuts for Undo / Redo (Ctrl+Z / Ctrl+Y)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
@@ -436,7 +451,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [handleUndo, handleRedo])
 
-  // High-FPS Canvas overlay loop with dirty-check & throttled React UI updates (~10Hz)
   useEffect(() => {
     let rafId = 0
 
@@ -487,7 +501,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     return () => cancelAnimationFrame(rafId)
   }, [])
 
-  // Interactive Pointer Handlers: Drag to move anywhere, Corner dot to resize, Tap outside to play/pause
   const hitTestCanvas = (pt: { x: number; y: number }): 'resize' | 'box' | 'outside' => {
     const b = lastBoundsRef.current
     if (!b) return 'outside'
@@ -625,17 +638,115 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     return extracted.samples
   }
 
+  // Starts Local Offline Whisper (used directly or as PC Smart Auto-Fallback)
+  const startLocalWhisperWorker = (
+    audio: Float32Array,
+    localModel: 'Xenova/whisper-small' | 'Xenova/whisper-base',
+    noticeMessage: string
+  ) => {
+    if (!media || !whisperWorkerRef.current) return
+    setAiStatus('loading')
+    setAiProgress(12)
+    setAiMessage(noticeMessage)
+    whisperWorkerRef.current.postMessage({
+      type: 'transcribe',
+      audio,
+      modelId: localModel,
+      language,
+      outputMode,
+      transcriptionMode,
+      duration: media.duration,
+    })
+  }
+
   const handleGenerateCaptions = async () => {
     if (!media) return
+    setShowFallbackActions(false)
 
-    if (modelId === 'cloud-turbo' || modelId === 'cloud-large') {
+    const isCloud = modelId === 'cloud-turbo' || modelId === 'cloud-large'
+    const mobile = isMobileDevice()
+
+    if (isCloud) {
+      const hasOwnKey = Boolean(userGroqKey)
+      const currentSharedUsed = getSharedCloudUsageToday()
+
+      // Enforce safe shared quota (5 videos/day & 90s clip) only when user has no own key
+      if (!hasOwnKey) {
+        if (media.duration > SHARED_MAX_CLIP_SECONDS + 5) {
+          if (!mobile) {
+            try {
+              setAiStatus('extracting')
+              setAiProgress(8)
+              const samples = await getOrExtractAudio()
+              startLocalWhisperWorker(
+                samples,
+                'Xenova/whisper-small',
+                `Clip is over ${SHARED_MAX_CLIP_SECONDS}s shared limit — auto-switched to Local Offline AI on PC...`
+              )
+              return
+            } catch (err) {
+              setAiStatus('error')
+              setAiMessage(err instanceof Error ? err.message : 'Audio extraction failed.')
+              return
+            }
+          } else {
+            setAiStatus('error')
+            setAiMessage(
+              `Shared Free Tier supports clips up to ${SHARED_MAX_CLIP_SECONDS}s. Add your own free Groq API key (30 sec setup) for longer videos!`
+            )
+            setShowFallbackActions(true)
+            return
+          }
+        }
+
+        if (currentSharedUsed >= SHARED_DAILY_FREE_LIMIT) {
+          if (!mobile) {
+            try {
+              setAiStatus('extracting')
+              setAiProgress(8)
+              const samples = await getOrExtractAudio()
+              startLocalWhisperWorker(
+                samples,
+                'Xenova/whisper-small',
+                `Daily shared Cloud limit (${SHARED_DAILY_FREE_LIMIT}/${SHARED_DAILY_FREE_LIMIT}) reached — auto-switched to Local Offline AI on PC...`
+              )
+              return
+            } catch (err) {
+              setAiStatus('error')
+              setAiMessage(err instanceof Error ? err.message : 'Audio extraction failed.')
+              return
+            }
+          } else {
+            setAiStatus('error')
+            setAiMessage(
+              `Today's shared free quota (${SHARED_DAILY_FREE_LIMIT}/${SHARED_DAILY_FREE_LIMIT}) is full. Add your own free Groq API key for ~100 fast videos/day, or use Lyrics Sync!`
+            )
+            setShowFallbackActions(true)
+            return
+          }
+        }
+      }
+
       const controller = new AbortController()
       abortControllerRef.current = controller
+      let samples: Float32Array | null = null
+
       try {
         setAiStatus('extracting')
         setAiProgress(8)
         setAiMessage('Extracting lightweight audio for Cloud AI...')
-        const samples = await getOrExtractAudio()
+        samples = await getOrExtractAudio()
+
+        const cacheKey = [
+          media.name,
+          media.sizeMB,
+          Math.round(media.duration),
+          language,
+          outputMode,
+          transcriptionMode,
+          modelId,
+          vocalEqFocus ? 'eq' : 'raw',
+        ].join('|')
 
         setAiStatus('transcribing')
         setAiProgress(20)
@@ -646,6 +757,8 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
           outputMode,
           transcriptionMode,
           model: modelId === 'cloud-large' ? 'whisper-large-v3' : 'whisper-large-v3-turbo',
+          cacheKey,
+          userApiKey: userGroqKey || undefined,
           signal: controller.signal,
           onProgress: (pct, msg) => {
             setAiProgress(pct)
@@ -653,18 +766,46 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
           },
         })
 
+        if (!result.fromCache && !hasOwnKey) {
+          setSharedUsedToday(incrementSharedCloudUsageToday())
+        }
+
         commitSegments(result.segments)
         setAiStatus('done')
         setAiProgress(100)
         setAiMessage(
-          result.segments.length
-            ? `Cloud AI generated ${result.segments.length} exact caption line(s)!`
-            : 'No clear vocals detected. Try Lyrics Sync tab.'
+          result.fromCache
+            ? `Loaded ${result.segments.length} cached caption line(s) (0 API quota used)!`
+            : result.segments.length
+              ? `Cloud AI generated ${result.segments.length} exact caption line(s)!`
+              : 'No clear vocals detected. Try Lyrics Sync tab.'
         )
         setActiveTab('style')
       } catch (err) {
+        // Smart Auto-Fallback on HTTP 429 Rate Limit
+        if (err instanceof CloudTranscribeError && err.isRateLimit) {
+          if (!mobile && samples) {
+            startLocalWhisperWorker(
+              samples,
+              'Xenova/whisper-small',
+              'Cloud AI busy (Rate Limit) — auto-switching to Local Offline Whisper on PC...'
+            )
+            return
+          }
+          const waitHint = err.retryAfterSec
+            ? `~${err.retryAfterSec} seconds`
+            : '1 minute'
+          setAiStatus('error')
+          setAiMessage(
+            `Cloud AI is busy right now (Rate Limit). Try again in ${waitHint}, paste your own free Groq API key, or use Lyrics Tap-to-Sync / .LRC.`
+          )
+          setShowFallbackActions(true)
+          return
+        }
+
         setAiStatus('error')
         setAiMessage(err instanceof Error ? err.message : 'Cloud transcription failed.')
+        if (mobile) setShowFallbackActions(true)
       } finally {
         abortControllerRef.current = null
       }
@@ -681,16 +822,11 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
           : 'Decoding 16kHz mono audio track...'
       )
       const audio = await getOrExtractAudio()
-
-      whisperWorkerRef.current.postMessage({
-        type: 'transcribe',
+      startLocalWhisperWorker(
         audio,
-        modelId,
-        language,
-        outputMode,
-        transcriptionMode,
-        duration: media.duration,
-      })
+        modelId === 'Xenova/whisper-base' ? 'Xenova/whisper-base' : 'Xenova/whisper-small',
+        'Starting Local Offline Whisper...'
+      )
     } catch (err) {
       setAiStatus('error')
       setAiMessage(err instanceof Error ? err.message : 'Audio extraction failed.')
@@ -790,7 +926,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     setBatchNotice('Restored original script.')
   }
 
-  // Click any word chip in Lines tab to spotlight/emphasize it (AutoCap-style mixed font accent)
   const toggleWordEmphasis = (segId: string, wordIdx: number) => {
     commitSegments((prev) =>
       prev.map((seg) => {
@@ -1252,6 +1387,8 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     aiStatus === 'transcribing' ||
     aiStatus === 'aligning'
 
+  const remainingShared = Math.max(0, SHARED_DAILY_FREE_LIMIT - sharedUsedToday)
+
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 pt-4 sm:px-6">
       {/* Studio Top Bar */}
@@ -1275,6 +1412,21 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         </div>
 
         <div className="relative flex flex-wrap items-center gap-2">
+          {/* BYOK / Create Your Free API Key Button */}
+          <button
+            onClick={() => setShowKeyModal(true)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              userGroqKey
+                ? 'border-studio-neon/50 bg-studio-neon/10 text-studio-neon hover:bg-studio-neon/20'
+                : 'border-studio-cyan/50 bg-studio-cyan/10 text-studio-cyan hover:bg-studio-cyan/20'
+            }`}
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            {userGroqKey
+              ? 'Own API Key Active'
+              : `Create Free Key (${remainingShared}/${SHARED_DAILY_FREE_LIMIT})`}
+          </button>
+
           <button
             disabled={!segments.length}
             onClick={() => downloadSRT(segments, media?.name)}
@@ -1596,8 +1748,8 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
               </div>
 
               {aiStatus !== 'idle' && (
-                <div className="mt-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
+                <div className="mt-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
                     <span
                       className={`flex items-center gap-1.5 font-medium ${
                         aiStatus === 'error'
@@ -1615,12 +1767,36 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       <span className="font-mono text-studio-muted">{aiProgress}%</span>
                     )}
                   </div>
+
                   {aiStatus !== 'error' && aiStatus !== 'done' && (
                     <div className="h-1.5 overflow-hidden rounded-full bg-studio-bg">
                       <div
                         className="h-full bg-gradient-to-r from-studio-neon to-studio-cyan transition-all"
                         style={{ width: `${aiProgress}%` }}
                       />
+                    </div>
+                  )}
+
+                  {/* Phone Smart Fallback Quick Actions */}
+                  {showFallbackActions && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-studio-cyan/30 bg-studio-bg/90 p-2.5 text-[11px]">
+                      <button
+                        onClick={() => setShowKeyModal(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-studio-neon px-3 py-1.5 font-extrabold text-studio-bg"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        Add Free Own Key (30s Guide)
+                      </button>
+                      <button
+                        onClick={() => {
+                          setActiveTab('lyrics')
+                          setShowFallbackActions(false)
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-studio-cyan/50 bg-studio-cyan/10 px-3 py-1.5 font-bold text-studio-cyan"
+                      >
+                        <Music2 className="h-3.5 w-3.5" />
+                        Use Lyrics Tap-to-Sync / .LRC
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1716,7 +1892,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
             </div>
           </div>
 
-          {/* RIGHT: 3-Tab Panel (108 Templates & 34 Fonts / Lines + Word Chips / Lyrics Sync) */}
+          {/* RIGHT: 3-Tab Panel */}
           <div className="flex flex-col rounded-2xl border border-studio-border bg-studio-surface lg:col-span-5">
             <div className="grid grid-cols-3 border-b border-studio-border p-1.5">
               <button
@@ -1756,7 +1932,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
             {activeTab === 'style' && (
               <div className="flex max-h-[620px] flex-col p-4 text-xs">
-                {/* Sub-tabs: Templates (108) / Fonts (34) / Style & Glow */}
                 <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-xl bg-studio-bg p-1">
                   <button
                     onClick={() => setStyleSection('templates')}
@@ -1790,7 +1965,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   </button>
                 </div>
 
-                {/* SUB-TAB 1: 108 SEARCHABLE PRO TEMPLATES (INCLUDING PLAIN DEFAULT & MIXED FONT) */}
                 {styleSection === 'templates' && (
                   <div className="flex flex-1 flex-col space-y-2.5 overflow-hidden">
                     <input
@@ -1833,7 +2007,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                                 : 'border-studio-border bg-studio-bg hover:border-studio-cyan/60'
                             }`}
                           >
-                            {/* Visual Miniature Preview (Shows Plain, Dual-Font, Build, Box, Glow) */}
                             <div
                               className={`mb-2 flex h-14 w-full items-center justify-center overflow-hidden rounded-lg px-2 ${
                                 isDarkText
@@ -1912,7 +2085,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   </div>
                 )}
 
-                {/* SUB-TAB 2: 34 CATEGORIZED FONTS */}
                 {styleSection === 'fonts' && (
                   <div className="flex flex-1 flex-col space-y-2.5 overflow-hidden">
                     <input
@@ -1969,7 +2141,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   </div>
                 )}
 
-                {/* SUB-TAB 3: STYLE, MIXED ACCENT FONT, BOLD/ITALIC/GLOW */}
                 {styleSection === 'customize' && (
                   <div className="space-y-4 overflow-y-auto pr-1">
                     <div>
@@ -2047,7 +2218,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       </div>
                     </div>
 
-                    {/* Mode & Animation */}
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
@@ -2096,7 +2266,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       </div>
                     </div>
 
-                    {/* Mixed Dual-Font Accent Picker */}
                     <div>
                       <label className="mb-1 block text-[10px] font-bold uppercase text-studio-cyan">
                         Mixed Accent Font (for Spoken / Emphasized Words)
@@ -2121,7 +2290,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       </select>
                     </div>
 
-                    {/* Colors Grid */}
                     <div className="grid grid-cols-4 gap-2">
                       <label className="rounded-xl border border-studio-border bg-studio-bg p-2">
                         <span className="block text-[9px] text-studio-muted">Text</span>
@@ -2165,7 +2333,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       </label>
                     </div>
 
-                    {/* Fine Sliders */}
                     <div className="space-y-3">
                       <div>
                         <div className="flex justify-between text-[11px] text-studio-muted">
@@ -2614,7 +2781,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                             className="w-full resize-none rounded-lg border border-studio-border bg-studio-surface p-2 text-xs font-medium text-white outline-none focus:border-studio-neon"
                           />
 
-                          {/* Clickable Word Emphasis Chips (AutoCap Style Spotlight) */}
                           {seg.words.length > 0 && (
                             <div
                               onClick={(e) => e.stopPropagation()}
@@ -2788,6 +2954,15 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
           </div>
         </div>
       )}
+
+      {/* BYOK & Step-by-Step Groq Guide Modal */}
+      <GroqKeyGuideModal
+        isOpen={showKeyModal}
+        onClose={() => setShowKeyModal(false)}
+        userKey={userGroqKey}
+        onSaveKey={handleSaveUserKey}
+        sharedUsedToday={sharedUsedToday}
+      />
     </div>
   )
 }
