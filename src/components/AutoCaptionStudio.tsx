@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Sparkles,
@@ -17,22 +17,71 @@ import {
   CheckCircle2,
   RotateCcw,
   Languages,
+  Undo2,
+  Redo2,
+  Scissors,
+  Combine,
+  Search,
+  Wand2,
+  AlertTriangle,
+  Clock,
+  Settings2,
+  X,
+  Bold,
+  Italic,
+  Underline,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Move,
+  Crosshair,
+  Type,
 } from 'lucide-react'
 import type { LocalMediaInfo } from './VideoWorkspace'
 import {
   CAPTION_FONTS,
-  CAPTION_PRESETS,
+  DEFAULT_PLAIN_STYLE,
+  type CaptionDisplayMode,
   type CaptionOutputMode,
   type CaptionSegment,
   type CaptionStyle,
+  type ExportFormatOption,
+  type ExportSettings,
+  type FontCategory,
+  type TemplateCategory,
+  type TimingSource,
+  type TranscriptionMode,
 } from '../types/captions'
-import { extractAudio16kHz } from '../utils/audioExtract'
-import { downloadSRT } from '../utils/srtExport'
+import { ALL_CAPTION_TEMPLATES, TEMPLATE_CATEGORIES } from '../data/captionTemplates'
+import { extractAudioDetailed } from '../utils/audioExtract'
+import { transcribeViaCloud } from '../utils/cloudTranscribe'
+import { downloadSRT, parseSRT } from '../utils/srtExport'
+import { parseLrcContent } from '../utils/lrcParser'
 import {
   drawCaptionsOnCanvas,
-  rebuildWordsForSegment,
+  getCaptionRenderKey,
+  type CaptionBounds,
 } from '../utils/captionRenderer'
 import { cleanIndicText, transliterateToEnglishABC } from '../utils/transliterate'
+import {
+  autoBreakLongSegments,
+  autoPunctuateSegments,
+  clampWordsToSegment,
+  estimateWordTimings,
+  mergeCaptionSegments,
+  preserveWordTimingsOnEdit,
+  sanitizeAndRepairSegments,
+  searchAndReplaceInSegments,
+  splitCaptionSegment,
+  validateSegments,
+} from '../utils/captionValidation'
+import {
+  createCaptionHistory,
+  pushCaptionHistory,
+  redoCaptionHistory,
+  undoCaptionHistory,
+  type CaptionHistoryState,
+} from '../utils/captionHistory'
 
 interface AutoCaptionStudioProps {
   media: LocalMediaInfo | null
@@ -41,46 +90,69 @@ interface AutoCaptionStudioProps {
 }
 
 type ModelChoice =
-  | 'onnx-community/whisper-large-v3-turbo'
+  | 'cloud-turbo'
+  | 'cloud-large'
   | 'Xenova/whisper-small'
   | 'Xenova/whisper-base'
 
-function parseLrcText(
-  raw: string,
-  totalDuration: number,
-  convertToABC: boolean
-): CaptionSegment[] {
-  const lines = raw.split(/\r?\n/)
-  const parsed: Array<{ time: number; text: string }> = []
-  const lrcRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)/
+const TIMING_LABELS: Record<TimingSource, { label: string; tone: string }> = {
+  'whisper-word': { label: 'Whisper Word', tone: 'text-studio-neon border-studio-neon/40' },
+  'whisper-chunk': { label: 'Whisper Chunk', tone: 'text-studio-cyan border-studio-cyan/40' },
+  'audio-onset': { label: 'Audio Onset', tone: 'text-studio-neon border-studio-neon/40' },
+  estimated: { label: 'Estimated', tone: 'text-amber-300 border-amber-400/40' },
+  manual: { label: 'Manual Sync', tone: 'text-studio-cyan border-studio-cyan/40' },
+  lrc: { label: 'LRC', tone: 'text-studio-cyan border-studio-cyan/40' },
+  srt: { label: 'SRT', tone: 'text-studio-muted border-studio-border' },
+}
 
-  for (const line of lines) {
-    const match = line.trim().match(lrcRegex)
-    if (!match) continue
-    const mins = parseInt(match[1], 10)
-    const secs = parseInt(match[2], 10)
-    const msStr = (match[3] || '0').padEnd(3, '0').slice(0, 3)
-    const time = Number((mins * 60 + secs + parseInt(msStr, 10) / 1000).toFixed(2))
-    const text = cleanIndicText(match[4].trim())
-    if (text) parsed.push({ time, text })
+const FONT_CATEGORIES: Array<{ id: FontCategory; label: string }> = [
+  { id: 'all', label: `All (${CAPTION_FONTS.length})` },
+  { id: 'gujarati', label: 'Gujarati' },
+  { id: 'hindi', label: 'Hindi' },
+  { id: 'stylish', label: 'Stylish' },
+  { id: 'english', label: 'English' },
+]
+
+function detectSupportedExportFormats(): ExportFormatOption[] {
+  if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') return []
+  const candidates: ExportFormatOption[] = [
+    { label: 'MP4 (H.264 + AAC)', mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', extension: 'mp4' },
+    { label: 'MP4 (Browser Native)', mimeType: 'video/mp4', extension: 'mp4' },
+    { label: 'WebM (VP9 + Opus)', mimeType: 'video/webm;codecs=vp9,opus', extension: 'webm' },
+    { label: 'WebM (VP8 + Opus)', mimeType: 'video/webm;codecs=vp8,opus', extension: 'webm' },
+    { label: 'WebM (Standard)', mimeType: 'video/webm', extension: 'webm' },
+  ]
+  return candidates.filter((c) => MediaRecorder.isTypeSupported(c.mimeType))
+}
+
+function clientToCanvasPoint(
+  canvas: HTMLCanvasElement,
+  clientX: number,
+  clientY: number
+): { x: number; y: number } | null {
+  const rect = canvas.getBoundingClientRect()
+  if (!rect.width || !rect.height || !canvas.width || !canvas.height) return null
+
+  const canvasAspect = canvas.width / canvas.height
+  const rectAspect = rect.width / rect.height
+
+  let drawW = rect.width
+  let drawH = rect.height
+  let offsetX = 0
+  let offsetY = 0
+
+  if (rectAspect > canvasAspect) {
+    drawW = rect.height * canvasAspect
+    offsetX = (rect.width - drawW) / 2
+  } else {
+    drawH = rect.width / canvasAspect
+    offsetY = (rect.height - drawH) / 2
   }
 
-  parsed.sort((a, b) => a.time - b.time)
-
-  return parsed.map((item, idx) => {
-    const nextTime = idx + 1 < parsed.length ? parsed[idx + 1].time : totalDuration
-    const finalText = convertToABC ? transliterateToEnglishABC(item.text) : item.text
-    const seg: CaptionSegment = {
-      id: `lrc-${idx}-${Date.now()}`,
-      start: item.time,
-      end: Number(Math.max(item.time + 0.5, Math.min(totalDuration, nextTime)).toFixed(2)),
-      text: finalText,
-      originalText: item.text,
-      words: [],
-    }
-    seg.words = rebuildWordsForSegment(seg)
-    return seg
-  })
+  return {
+    x: ((clientX - rect.left - offsetX) / drawW) * canvas.width,
+    y: ((clientY - rect.top - offsetY) / drawH) * canvas.height,
+  }
 }
 
 export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
@@ -90,17 +162,140 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null)
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null)
-  const workerRef = useRef<Worker | null>(null)
+  const whisperWorkerRef = useRef<Worker | null>(null)
+  const alignmentWorkerRef = useRef<Worker | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const srtInputRef = useRef<HTMLInputElement>(null)
+  const cachedAudioRef = useRef<{ fileKey: string; samples: Float32Array } | null>(null)
+  const cancelExportRef = useRef<boolean>(false)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
+  // Interactive drag & resize refs
+  const lastBoundsRef = useRef<CaptionBounds | null>(null)
+  const interactionRef = useRef<{
+    mode: 'none' | 'drag' | 'resize'
+    startX: number
+    startY: number
+    initPosX: number
+    initPosY: number
+    initFontSize: number
+    moved: boolean
+  }>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    initPosX: 50,
+    initPosY: 50,
+    initFontSize: 5.2,
+    moved: false,
+  })
+  const overlayFlagsRef = useRef({
+    showSelectionBox: false,
+    snapCenterX: false,
+    snapCenterY: false,
+  })
+  const [canvasCursor, setCanvasCursor] = useState<'pointer' | 'grab' | 'grabbing' | 'nwse-resize'>(
+    'pointer'
+  )
+
+  // Controls state
   const [language, setLanguage] = useState<'auto' | 'gu' | 'hi' | 'en'>('hi')
   const [outputMode, setOutputMode] = useState<CaptionOutputMode>('hinglish')
-  const [modelId, setModelId] = useState<ModelChoice>('Xenova/whisper-small')
-  const [vocalFilter, setVocalFilter] = useState<boolean>(true)
+  const [transcriptionMode, setTranscriptionMode] = useState<TranscriptionMode>('song')
+  const [modelId, setModelId] = useState<ModelChoice>('cloud-turbo')
+  const [vocalEqFocus, setVocalEqFocus] = useState<boolean>(true)
 
-  const [segments, setSegments] = useState<CaptionSegment[]>([])
-  const [style, setStyle] = useState<CaptionStyle>(CAPTION_PRESETS[0])
+  // Caption History (Undo/Redo)
+  const [history, setHistory] = useState<CaptionHistoryState>(() => createCaptionHistory([]))
+  const segments = history.present
+
+  const commitSegments = useCallback(
+    (updater: CaptionSegment[] | ((prev: CaptionSegment[]) => CaptionSegment[])) => {
+      setHistory((prev) => {
+        const next = typeof updater === 'function' ? updater(prev.present) : updater
+        return pushCaptionHistory(prev, next)
+      })
+    },
+    []
+  )
+
+  const handleUndo = useCallback(() => setHistory((h) => undoCaptionHistory(h)), [])
+  const handleRedo = useCallback(() => setHistory((h) => redoCaptionHistory(h)), [])
+
+  // Start with Default (Plain Text) so pure lyrics work out of the box; 108 templates 1 click away
+  const [style, setStyle] = useState<CaptionStyle>(DEFAULT_PLAIN_STYLE)
   const [activeTab, setActiveTab] = useState<'style' | 'timeline' | 'lyrics'>('style')
+  const [styleSection, setStyleSection] = useState<'templates' | 'fonts' | 'customize'>('templates')
+  const [templateCategory, setTemplateCategory] = useState<TemplateCategory>('all')
+  const [templateSearch, setTemplateSearch] = useState<string>('')
+  const [fontCategory, setFontCategory] = useState<FontCategory>('all')
+  const [fontSearch, setFontSearch] = useState<string>('')
+
+  const segmentsRef = useRef<CaptionSegment[]>(segments)
+  const styleRef = useRef<CaptionStyle>(style)
+  const lastRenderKeyRef = useRef<string>('')
+  const lastUiSyncRef = useRef<number>(0)
+
+  const updateStyle = useCallback(
+    (updater: CaptionStyle | ((prev: CaptionStyle) => CaptionStyle)) => {
+      setStyle((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater
+        styleRef.current = next
+        lastRenderKeyRef.current = ''
+        return next
+      })
+    },
+    []
+  )
+
+  useEffect(() => {
+    segmentsRef.current = segments
+    lastRenderKeyRef.current = ''
+  }, [segments])
+
+  useEffect(() => {
+    styleRef.current = style
+    lastRenderKeyRef.current = ''
+  }, [style])
+
+  const applyTemplate = (preset: CaptionStyle) => {
+    updateStyle((prev) => ({
+      ...preset,
+      // Keep user's custom dragged X/Y unless switching to a centered Plain lyric preset
+      positionX: preset.templateCategory === 'plain' ? preset.positionX : prev.positionX,
+      positionY: preset.templateCategory === 'plain' ? preset.positionY : prev.positionY,
+    }))
+  }
+
+  const filteredTemplates = useMemo(() => {
+    const q = templateSearch.trim().toLowerCase()
+    return ALL_CAPTION_TEMPLATES.filter((t) => {
+      const catOk = templateCategory === 'all' || t.templateCategory === templateCategory
+      const queryOk =
+        !q ||
+        t.presetName.toLowerCase().includes(q) ||
+        (t.templateTag || '').toLowerCase().includes(q) ||
+        t.animation.toLowerCase().includes(q)
+      return catOk && queryOk
+    })
+  }, [templateCategory, templateSearch])
+
+  const filteredFonts = useMemo(() => {
+    const q = fontSearch.trim().toLowerCase()
+    return CAPTION_FONTS.filter((f) => {
+      const catOk = fontCategory === 'all' || f.category === fontCategory
+      const queryOk =
+        !q || f.label.toLowerCase().includes(q) || f.tag.toLowerCase().includes(q)
+      return catOk && queryOk
+    })
+  }, [fontCategory, fontSearch])
+
+  // Expanded per-word timing editor + Search/Replace state
+  const [expandedWordSegId, setExpandedWordSegId] = useState<string | null>(null)
+  const [showSearchBar, setShowSearchBar] = useState<boolean>(false)
+  const [searchQuery, setSearchQuery] = useState<string>('')
+  const [replaceQuery, setReplaceQuery] = useState<string>('')
+  const [batchNotice, setBatchNotice] = useState<string>('')
 
   // Song Lyrics Tap-to-Sync state
   const [rawLyrics, setRawLyrics] = useState<string>('')
@@ -109,25 +304,53 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
   const [syncCursor, setSyncCursor] = useState<number>(0)
   const [syncNotice, setSyncNotice] = useState<string>('')
 
+  // AI & Alignment status
   const [aiStatus, setAiStatus] = useState<
-    'idle' | 'extracting' | 'loading' | 'transcribing' | 'done' | 'error'
+    'idle' | 'extracting' | 'loading' | 'transcribing' | 'aligning' | 'done' | 'error'
   >('idle')
   const [aiMessage, setAiMessage] = useState<string>('')
   const [aiProgress, setAiProgress] = useState<number>(0)
 
+  // Throttled playback UI state
   const [isPlaying, setIsPlaying] = useState(false)
-  const [currentTime, setCurrentTime] = useState(0)
+  const [displayTime, setDisplayTime] = useState(0)
 
+  // Export state
+  const supportedFormats = useMemo(() => detectSupportedExportFormats(), [])
+  const [showExportMenu, setShowExportMenu] = useState(false)
+  const [exportSettings, setExportSettings] = useState<ExportSettings>(() => ({
+    scale: 1,
+    fps: 30,
+    mimeType: supportedFormats[0]?.mimeType || '',
+  }))
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
+  const [exportError, setExportError] = useState<string | null>(null)
 
-  // Initialize Whisper Web Worker
+  const validationIssues = useMemo(
+    () => validateSegments(segments, media?.duration),
+    [segments, media?.duration]
+  )
+
+  const issueSegmentIds = useMemo(
+    () => new Set(validationIssues.map((i) => i.segmentId)),
+    [validationIssues]
+  )
+
   useEffect(() => {
-    const worker = new Worker(new URL('../workers/whisperWorker.ts', import.meta.url), {
+    cachedAudioRef.current = null
+    return () => {
+      cachedAudioRef.current = null
+    }
+  }, [media?.url])
+
+  // Initialize Whisper & Alignment Web Workers
+  useEffect(() => {
+    const wWorker = new Worker(new URL('../workers/whisperWorker.ts', import.meta.url), {
       type: 'module',
     })
 
-    worker.onmessage = (e: MessageEvent) => {
+    wWorker.onmessage = (e: MessageEvent) => {
       const data = e.data
       if (data.status === 'loading') {
         setAiStatus('loading')
@@ -136,79 +359,452 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       } else if (data.status === 'transcribing') {
         setAiStatus('transcribing')
         setAiMessage(data.message)
-        setAiProgress(data.progress || 65)
+        setAiProgress(data.progress || 60)
       } else if (data.status === 'complete') {
-        setSegments(data.segments || [])
+        const incoming: CaptionSegment[] = data.segments || []
+        commitSegments(incoming)
         setAiStatus('done')
         setAiProgress(100)
         setAiMessage(
-          data.segments?.length
-            ? `Generated ${data.segments.length} clean caption segments.`
-            : 'No clear speech detected. Try Lyrics Sync tab for music tracks.'
+          incoming.length
+            ? `Generated ${incoming.length} caption line(s) (${data.timingSource === 'whisper-word' ? 'Whisper word timestamps' : 'chunk timestamps'}).`
+            : 'No clear vocals detected. Try Song Mode or Lyrics Sync.'
         )
-        setActiveTab('timeline')
+        setActiveTab('style')
       } else if (data.status === 'error') {
         setAiStatus('error')
         setAiMessage(data.error || 'AI transcription failed.')
       }
     }
 
-    workerRef.current = worker
-    return () => worker.terminate()
-  }, [])
+    wWorker.onerror = () => {
+      setAiStatus('error')
+      setAiMessage('Local AI worker stopped (low device RAM). Switch AI Engine to Cloud Fast.')
+    }
 
-  // Sync live Canvas caption overlay with video playback
+    const aWorker = new Worker(new URL('../workers/alignmentWorker.ts', import.meta.url), {
+      type: 'module',
+    })
+
+    aWorker.onmessage = (e: MessageEvent) => {
+      const data = e.data
+      if (data.status === 'aligning') {
+        setAiStatus('aligning')
+        setAiMessage(data.message)
+        setAiProgress(data.progress || 40)
+      } else if (data.status === 'complete') {
+        commitSegments(data.segments || [])
+        setAiStatus('done')
+        setAiProgress(100)
+        setAiMessage(data.note || 'Word alignment finished.')
+      } else if (data.status === 'error') {
+        setAiStatus('error')
+        setAiMessage(data.error || 'Word alignment failed.')
+      }
+    }
+
+    aWorker.onerror = () => {
+      setAiStatus('error')
+      setAiMessage('Word alignment worker crashed unexpectedly. Please try again.')
+    }
+
+    whisperWorkerRef.current = wWorker
+    alignmentWorkerRef.current = aWorker
+
+    return () => {
+      abortControllerRef.current?.abort()
+      wWorker.terminate()
+      aWorker.terminate()
+    }
+  }, [commitSegments])
+
+  // Keyboard shortcuts for Undo / Redo (Ctrl+Z / Ctrl+Y)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) handleRedo()
+        else handleUndo()
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        handleRedo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleUndo, handleRedo])
+
+  // High-FPS Canvas overlay loop with dirty-check & throttled React UI updates (~10Hz)
   useEffect(() => {
     let rafId = 0
 
-    const renderLoop = () => {
+    const renderLoop = (now: number) => {
       const video = videoRef.current
       const canvas = overlayCanvasRef.current
+
       if (video && canvas) {
         const w = video.videoWidth || 720
         const h = video.videoHeight || 1280
         if (canvas.width !== w || canvas.height !== h) {
           canvas.width = w
           canvas.height = h
+          lastRenderKeyRef.current = ''
         }
-        const ctx = canvas.getContext('2d')
-        if (ctx) {
-          ctx.clearRect(0, 0, w, h)
-          drawCaptionsOnCanvas(ctx, w, h, video.currentTime, segments, style)
+
+        const t = video.currentTime
+        const ov = overlayFlagsRef.current
+        const key = getCaptionRenderKey(w, h, t, segmentsRef.current, styleRef.current, ov)
+
+        if (key !== lastRenderKeyRef.current) {
+          const ctx = canvas.getContext('2d')
+          if (ctx) {
+            ctx.clearRect(0, 0, w, h)
+            lastBoundsRef.current = drawCaptionsOnCanvas(
+              ctx,
+              w,
+              h,
+              t,
+              segmentsRef.current,
+              styleRef.current,
+              ov
+            )
+          }
+          lastRenderKeyRef.current = key
         }
-        setCurrentTime(video.currentTime)
+
+        if (now - lastUiSyncRef.current >= 100) {
+          lastUiSyncRef.current = now
+          setDisplayTime((prev) => (Math.abs(prev - t) >= 0.05 ? t : prev))
+        }
       }
+
       rafId = requestAnimationFrame(renderLoop)
     }
 
     rafId = requestAnimationFrame(renderLoop)
     return () => cancelAnimationFrame(rafId)
-  }, [segments, style])
+  }, [])
 
-  // Instant 1-Click Script Conversion (changes text ONLY, keeps exact beat timings)
+  // Interactive Pointer Handlers: Drag to move anywhere, Corner dot to resize, Tap outside to play/pause
+  const hitTestCanvas = (pt: { x: number; y: number }): 'resize' | 'box' | 'outside' => {
+    const b = lastBoundsRef.current
+    if (!b) return 'outside'
+
+    const dx = pt.x - (b.handleX + 4)
+    const dy = pt.y - (b.handleY + 4)
+    const hitR = Math.max(24, b.handleRadius * 2.2)
+    if (dx * dx + dy * dy <= hitR * hitR) return 'resize'
+
+    const pad = 16
+    if (
+      pt.x >= b.x - pad &&
+      pt.x <= b.x + b.width + pad &&
+      pt.y >= b.y - pad &&
+      pt.y <= b.y + b.height + pad
+    ) {
+      return 'box'
+    }
+    return 'outside'
+  }
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = overlayCanvasRef.current
+    if (!canvas) return
+    const pt = clientToCanvasPoint(canvas, e.clientX, e.clientY)
+    if (!pt) return
+
+    const hit = hitTestCanvas(pt)
+    if (hit === 'outside') {
+      overlayFlagsRef.current = { showSelectionBox: false, snapCenterX: false, snapCenterY: false }
+      lastRenderKeyRef.current = ''
+      togglePlay()
+      return
+    }
+
+    e.preventDefault()
+    canvas.setPointerCapture(e.pointerId)
+    overlayFlagsRef.current.showSelectionBox = true
+    lastRenderKeyRef.current = ''
+
+    interactionRef.current = {
+      mode: hit === 'resize' ? 'resize' : 'drag',
+      startX: pt.x,
+      startY: pt.y,
+      initPosX: styleRef.current.positionX,
+      initPosY: styleRef.current.positionY,
+      initFontSize: styleRef.current.fontSize,
+      moved: false,
+    }
+    setCanvasCursor(hit === 'resize' ? 'nwse-resize' : 'grabbing')
+  }
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = overlayCanvasRef.current
+    if (!canvas) return
+    const pt = clientToCanvasPoint(canvas, e.clientX, e.clientY)
+    if (!pt) return
+
+    const inter = interactionRef.current
+    if (inter.mode === 'none') {
+      const hit = hitTestCanvas(pt)
+      const shouldShow = hit !== 'outside'
+      if (overlayFlagsRef.current.showSelectionBox !== shouldShow) {
+        overlayFlagsRef.current.showSelectionBox = shouldShow
+        lastRenderKeyRef.current = ''
+      }
+      setCanvasCursor(hit === 'resize' ? 'nwse-resize' : hit === 'box' ? 'grab' : 'pointer')
+      return
+    }
+
+    e.preventDefault()
+    const dx = pt.x - inter.startX
+    const dy = pt.y - inter.startY
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) inter.moved = true
+
+    if (inter.mode === 'drag') {
+      let nextX = inter.initPosX + (dx / canvas.width) * 100
+      let nextY = inter.initPosY + (dy / canvas.height) * 100
+
+      const snapX = Math.abs(nextX - 50) < 2.2
+      const snapY = Math.abs(nextY - 50) < 2.2
+      if (snapX) nextX = 50
+      if (snapY) nextY = 50
+
+      nextX = Math.max(8, Math.min(92, Math.round(nextX)))
+      nextY = Math.max(8, Math.min(92, Math.round(nextY)))
+
+      overlayFlagsRef.current = {
+        showSelectionBox: true,
+        snapCenterX: snapX,
+        snapCenterY: snapY,
+      }
+
+      updateStyle((prev) => ({ ...prev, positionX: nextX, positionY: nextY }))
+    } else if (inter.mode === 'resize') {
+      const diagDelta = (dx * 0.65 + dy * 0.65) / canvas.height
+      const nextSize = Number(
+        Math.max(2.2, Math.min(12.5, inter.initFontSize + diagDelta * 18)).toFixed(1)
+      )
+      updateStyle((prev) => ({ ...prev, fontSize: nextSize }))
+    }
+  }
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = overlayCanvasRef.current
+    if (canvas && canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId)
+    }
+    interactionRef.current.mode = 'none'
+    overlayFlagsRef.current.snapCenterX = false
+    overlayFlagsRef.current.snapCenterY = false
+    lastRenderKeyRef.current = ''
+    setCanvasCursor('grab')
+  }
+
+  const handleCanvasPointerLeave = () => {
+    if (interactionRef.current.mode === 'none') {
+      overlayFlagsRef.current = { showSelectionBox: false, snapCenterX: false, snapCenterY: false }
+      lastRenderKeyRef.current = ''
+      setCanvasCursor('pointer')
+    }
+  }
+
+  const getOrExtractAudio = async (): Promise<Float32Array> => {
+    if (!media) throw new Error('No media loaded.')
+    const fileKey = `${media.name}-${media.sizeMB}-${vocalEqFocus ? 'eq' : 'raw'}`
+    if (cachedAudioRef.current?.fileKey === fileKey) {
+      return cachedAudioRef.current.samples
+    }
+    const extracted = await extractAudioDetailed(media.file, { vocalEqFocus })
+    if (extracted.isSilent) {
+      throw new Error('Audio track is silent. Please check your video sound or add captions manually.')
+    }
+    cachedAudioRef.current = { fileKey, samples: extracted.samples }
+    return extracted.samples
+  }
+
+  const handleGenerateCaptions = async () => {
+    if (!media) return
+
+    if (modelId === 'cloud-turbo' || modelId === 'cloud-large') {
+      const controller = new AbortController()
+      abortControllerRef.current = controller
+      try {
+        setAiStatus('extracting')
+        setAiProgress(8)
+        setAiMessage('Extracting lightweight audio for Cloud AI...')
+        const samples = await getOrExtractAudio()
+
+        setAiStatus('transcribing')
+        setAiProgress(20)
+        const result = await transcribeViaCloud({
+          samples,
+          duration: media.duration,
+          language,
+          outputMode,
+          transcriptionMode,
+          model: modelId === 'cloud-large' ? 'whisper-large-v3' : 'whisper-large-v3-turbo',
+          signal: controller.signal,
+          onProgress: (pct, msg) => {
+            setAiProgress(pct)
+            setAiMessage(msg)
+          },
+        })
+
+        commitSegments(result.segments)
+        setAiStatus('done')
+        setAiProgress(100)
+        setAiMessage(
+          result.segments.length
+            ? `Cloud AI generated ${result.segments.length} exact caption line(s)!`
+            : 'No clear vocals detected. Try Lyrics Sync tab.'
+        )
+        setActiveTab('style')
+      } catch (err) {
+        setAiStatus('error')
+        setAiMessage(err instanceof Error ? err.message : 'Cloud transcription failed.')
+      } finally {
+        abortControllerRef.current = null
+      }
+      return
+    }
+
+    if (!whisperWorkerRef.current) return
+    try {
+      setAiStatus('extracting')
+      setAiProgress(8)
+      setAiMessage(
+        vocalEqFocus
+          ? 'Decoding audio & applying Vocal EQ Focus (non-AI)...'
+          : 'Decoding 16kHz mono audio track...'
+      )
+      const audio = await getOrExtractAudio()
+
+      whisperWorkerRef.current.postMessage({
+        type: 'transcribe',
+        audio,
+        modelId,
+        language,
+        outputMode,
+        transcriptionMode,
+        duration: media.duration,
+      })
+    } catch (err) {
+      setAiStatus('error')
+      setAiMessage(err instanceof Error ? err.message : 'Audio extraction failed.')
+    }
+  }
+
+  const handleCancelCloudAI = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      abortControllerRef.current = null
+      setAiStatus('error')
+      setAiMessage('Transcription cancelled.')
+    }
+  }
+
+  const handleAlignWordsToAudio = async () => {
+    if (!media || !alignmentWorkerRef.current || !segments.length) return
+    try {
+      setAiStatus('extracting')
+      setAiProgress(8)
+      setAiMessage('Preparing audio for onset & VAD word alignment...')
+      const audio = await getOrExtractAudio()
+
+      alignmentWorkerRef.current.postMessage({
+        type: 'align',
+        audio,
+        sampleRate: 16000,
+        segments,
+        language,
+        duration: media.duration,
+      })
+    } catch (err) {
+      setAiStatus('error')
+      setAiMessage(err instanceof Error ? err.message : 'Could not run word alignment.')
+    }
+  }
+
+  const shiftAllTimings = (deltaSec: number) => {
+    if (!segments.length) return
+    const maxDur = media?.duration
+    commitSegments((prev) =>
+      sanitizeAndRepairSegments(
+        prev.map((seg) => {
+          const nextStart = Math.max(0, Number((seg.start + deltaSec).toFixed(2)))
+          const nextEnd = Math.max(nextStart + 0.2, Number((seg.end + deltaSec).toFixed(2)))
+          return {
+            ...seg,
+            start: nextStart,
+            end: maxDur ? Math.min(maxDur, nextEnd) : nextEnd,
+            words: clampWordsToSegment(
+              seg.words.map((w) => ({
+                ...w,
+                start: Math.max(0, Number((w.start + deltaSec).toFixed(2))),
+                end: Math.max(0.05, Number((w.end + deltaSec).toFixed(2))),
+              })),
+              nextStart,
+              maxDur ? Math.min(maxDur, nextEnd) : nextEnd
+            ),
+          }
+        }),
+        maxDur
+      )
+    )
+    setBatchNotice(`Shifted all captions by ${deltaSec > 0 ? '+' : ''}${deltaSec.toFixed(1)}s.`)
+  }
+
   const convertAllSegmentsToABC = () => {
-    setSegments((prev) =>
+    commitSegments((prev) =>
       prev.map((seg) => {
         const base = seg.originalText || seg.text
         const abcText = transliterateToEnglishABC(base)
-        const updated = { ...seg, originalText: base, text: abcText || seg.text }
-        return { ...updated, words: rebuildWordsForSegment(updated) }
+        const nextText = abcText || seg.text
+        return {
+          ...seg,
+          originalText: base,
+          text: nextText,
+          words: preserveWordTimingsOnEdit(seg, nextText),
+        }
       })
     )
+    setBatchNotice('Switched captions to Hinglish / Gujlish (English ABC). Original text preserved.')
   }
 
   const restoreOriginalScript = () => {
-    setSegments((prev) =>
+    commitSegments((prev) =>
       prev.map((seg) => {
         if (!seg.originalText) return seg
-        const cleanOrig = cleanIndicText(seg.originalText, true)
-        const updated = { ...seg, text: cleanOrig || seg.originalText }
-        return { ...updated, words: rebuildWordsForSegment(updated) }
+        const cleanOrig = cleanIndicText(seg.originalText, language === 'hi' || language === 'gu')
+        const nextText = cleanOrig || seg.originalText
+        return {
+          ...seg,
+          text: nextText,
+          words: preserveWordTimingsOnEdit(seg, nextText),
+        }
+      })
+    )
+    setBatchNotice('Restored original script.')
+  }
+
+  // Click any word chip in Lines tab to spotlight/emphasize it (AutoCap-style mixed font accent)
+  const toggleWordEmphasis = (segId: string, wordIdx: number) => {
+    commitSegments((prev) =>
+      prev.map((seg) => {
+        if (seg.id !== segId) return seg
+        return {
+          ...seg,
+          words: seg.words.map((w, i) =>
+            i === wordIdx ? { ...w, emphasized: !w.emphasized } : w
+          ),
+        }
       })
     )
   }
 
-  // Tap-to-Sync step handler
   const stampNextLyricLine = useCallback(() => {
     const video = videoRef.current
     if (!video || !media || !isTapSyncing) return
@@ -216,52 +812,62 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     const t = Number(video.currentTime.toFixed(2))
 
     if (syncCursor >= syncLines.length) {
-      setSegments((prev) => {
+      commitSegments((prev) => {
         if (!prev.length) return prev
         const copy = [...prev]
+        const endVal = Number(
+          Math.min(media.duration, Math.max(copy[copy.length - 1].start + 0.3, t)).toFixed(2)
+        )
         const last = {
           ...copy[copy.length - 1],
-          end: Math.max(copy[copy.length - 1].start + 0.3, t),
+          end: endVal,
+          timingSource: 'manual' as const,
         }
-        last.words = rebuildWordsForSegment(last)
+        last.words = estimateWordTimings(last.text, last.start, last.end, 'manual')
         copy[copy.length - 1] = last
         return copy
       })
       video.pause()
       setIsTapSyncing(false)
-      setSyncNotice('All lyrics synced to exact beat! Switch styles or Export Video.')
+      setSyncNotice('All lyrics synced to exact beat! Use Align Words or Export Video.')
       return
     }
 
     const orig = cleanIndicText(syncLines[syncCursor])
-    const displayText =
-      outputMode === 'hinglish' ? transliterateToEnglishABC(orig) : orig
+    const displayText = outputMode === 'hinglish' ? transliterateToEnglishABC(orig) : orig
+    const fallbackEnd = Number(Math.min(media.duration, t + 4.0).toFixed(2))
 
     const nextSeg: CaptionSegment = {
       id: `sync-${syncCursor}-${Date.now()}`,
       start: t,
-      end: Number(Math.min(media.duration, t + 3.5).toFixed(2)),
-      text: displayText,
+      end: Math.max(t + 0.3, fallbackEnd),
+      text: displayText || orig,
       originalText: orig,
-      words: [],
+      words: estimateWordTimings(displayText || orig, t, Math.max(t + 0.3, fallbackEnd), 'manual'),
+      timingSource: 'manual',
     }
-    nextSeg.words = rebuildWordsForSegment(nextSeg)
 
-    setSegments((prev) => {
+    commitSegments((prev) => {
       const updated = [...prev]
       if (updated.length > 0) {
+        const prevEnd = Number(Math.max(updated[updated.length - 1].start + 0.25, t).toFixed(2))
         const prevItem = {
           ...updated[updated.length - 1],
-          end: Number(Math.max(updated[updated.length - 1].start + 0.25, t).toFixed(2)),
+          end: prevEnd,
+          words: estimateWordTimings(
+            updated[updated.length - 1].text,
+            updated[updated.length - 1].start,
+            prevEnd,
+            'manual'
+          ),
         }
-        prevItem.words = rebuildWordsForSegment(prevItem)
         updated[updated.length - 1] = prevItem
       }
       return [...updated, nextSeg]
     })
 
     setSyncCursor((c) => c + 1)
-  }, [isTapSyncing, media, outputMode, syncCursor, syncLines])
+  }, [commitSegments, isTapSyncing, media, outputMode, syncCursor, syncLines])
 
   useEffect(() => {
     if (!isTapSyncing) return
@@ -281,7 +887,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     if (!media || !videoRef.current) return
     const lines = rawLyrics
       .split(/\r?\n/)
-      .map((l) => l.replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, '').trim())
+      .map((l) => l.replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '').trim())
       .filter(Boolean)
 
     if (!lines.length) {
@@ -291,8 +897,8 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
     setSyncLines(lines)
     setSyncCursor(0)
-    setSegments([])
-    setSyncNotice('Press SPACE or tap the neon button each time the line starts!')
+    commitSegments([])
+    setSyncNotice('Press SPACE or tap the neon button each time the highlighted line starts!')
     setIsTapSyncing(true)
 
     videoRef.current.currentTime = 0
@@ -301,89 +907,188 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
   const handleImportLrc = () => {
     if (!media) return
-    const parsed = parseLrcText(rawLyrics, media.duration, outputMode === 'hinglish')
+    const { segments: parsed, warnings } = parseLrcContent(
+      rawLyrics,
+      media.duration,
+      outputMode === 'hinglish'
+    )
     if (!parsed.length) {
-      setSyncNotice('No [mm:ss.xx] timestamps found. Use Start Tap-to-Sync for plain lyrics!')
+      setSyncNotice(
+        warnings[0] || 'No valid [mm:ss.xx] timestamps found. Use Tap-to-Sync for plain lyrics.'
+      )
       return
     }
-    setSegments(parsed)
+    commitSegments(parsed)
     setIsTapSyncing(false)
-    setSyncNotice(`Imported ${parsed.length} exact .LRC lyric lines!`)
+    setSyncNotice(
+      warnings.length
+        ? `Imported ${parsed.length} LRC lines (${warnings.length} warning(s) auto-handled).`
+        : `Imported ${parsed.length} exact .LRC lyric lines (chorus repeats supported)!`
+    )
     setActiveTab('timeline')
   }
 
-  const handleGenerateCaptions = async () => {
-    if (!media || !workerRef.current) return
-    try {
-      setAiStatus('extracting')
-      setAiProgress(10)
-      setAiMessage(
-        vocalFilter
-          ? 'Extracting audio & applying vocal boost...'
-          : 'Extracting 16kHz audio track...'
-      )
-      const audio = await extractAudio16kHz(media.file, vocalFilter)
-
-      workerRef.current.postMessage({
-        type: 'transcribe',
-        audio,
-        modelId,
-        language,
-        outputMode,
-        duration: media.duration,
-      })
-    } catch (err) {
-      setAiStatus('error')
-      setAiMessage(
-        err instanceof Error
-          ? `Audio decode failed: ${err.message}`
-          : 'Could not extract audio from this video.'
-      )
+  const handleImportSrtFile = async (file: File) => {
+    const raw = await file.text()
+    const parsed = parseSRT(raw, media?.duration, outputMode === 'hinglish')
+    if (!parsed.length) {
+      setBatchNotice('Could not find valid SRT blocks in that file.')
+      return
     }
+    commitSegments(parsed)
+    setBatchNotice(`Imported ${parsed.length} subtitle lines from ${file.name}.`)
+    setActiveTab('timeline')
   }
 
   const updateSegmentText = (id: string, text: string) => {
-    setSegments((prev) =>
+    commitSegments((prev) =>
       prev.map((seg) => {
         if (seg.id !== id) return seg
-        const updated = { ...seg, text }
-        return { ...updated, words: rebuildWordsForSegment(updated) }
+        return {
+          ...seg,
+          text,
+          words: preserveWordTimingsOnEdit(seg, text),
+        }
       })
     )
   }
 
   const updateSegmentTime = (id: string, field: 'start' | 'end', value: number) => {
     if (Number.isNaN(value)) return
-    setSegments((prev) =>
+    const clamped = Math.max(0, media?.duration ? Math.min(media.duration, value) : value)
+    commitSegments((prev) =>
       prev.map((seg) => {
         if (seg.id !== id) return seg
-        const updated = { ...seg, [field]: Math.max(0, value) }
-        return { ...updated, words: rebuildWordsForSegment(updated) }
+        const start = field === 'start' ? clamped : seg.start
+        const end = field === 'end' ? Math.max(start + 0.15, clamped) : Math.max(start + 0.15, seg.end)
+        return {
+          ...seg,
+          start: Number(start.toFixed(2)),
+          end: Number(end.toFixed(2)),
+          words: clampWordsToSegment(seg.words, start, end),
+          timingSource: 'manual',
+        }
       })
     )
   }
 
+  const updateWordTiming = (
+    segId: string,
+    wordIdx: number,
+    field: 'start' | 'end',
+    value: number
+  ) => {
+    if (Number.isNaN(value)) return
+    commitSegments((prev) =>
+      prev.map((seg) => {
+        if (seg.id !== segId) return seg
+        const nextWords = seg.words.map((w, i) =>
+          i === wordIdx
+            ? {
+                ...w,
+                [field]: Number(Math.max(0, value).toFixed(2)),
+                timingSource: 'manual' as const,
+              }
+            : w
+        )
+        const clamped = clampWordsToSegment(nextWords, seg.start, seg.end)
+        return { ...seg, words: clamped, timingSource: 'manual' }
+      })
+    )
+  }
+
+  const snapWordStartToPlayhead = (segId: string, wordIdx: number) => {
+    const t = Number((videoRef.current?.currentTime ?? displayTime).toFixed(2))
+    commitSegments((prev) =>
+      prev.map((seg) => {
+        if (seg.id !== segId) return seg
+        const nextStart = Math.min(seg.start, t)
+        const nextEnd = Math.max(seg.end, t + 0.25)
+        const nextWords = seg.words.map((w, i) => {
+          if (i === wordIdx) {
+            return {
+              ...w,
+              start: t,
+              end: Math.max(t + 0.15, w.end),
+              timingSource: 'manual' as const,
+            }
+          }
+          if (i === wordIdx - 1) {
+            return {
+              ...w,
+              end: Math.max(w.start + 0.08, t),
+            }
+          }
+          return w
+        })
+        return {
+          ...seg,
+          start: Number(nextStart.toFixed(2)),
+          end: Number(nextEnd.toFixed(2)),
+          words: clampWordsToSegment(nextWords, nextStart, nextEnd),
+          timingSource: 'manual',
+        }
+      })
+    )
+  }
+
+  const handleSplitSegment = (id: string) => {
+    commitSegments((prev) => {
+      const idx = prev.findIndex((s) => s.id === id)
+      if (idx === -1) return prev
+      const split = splitCaptionSegment(prev[idx])
+      if (!split) return prev
+      const copy = [...prev]
+      copy.splice(idx, 1, split[0], split[1])
+      return copy
+    })
+  }
+
+  const handleMergeWithNext = (id: string) => {
+    commitSegments((prev) => {
+      const idx = prev.findIndex((s) => s.id === id)
+      if (idx === -1 || idx >= prev.length - 1) return prev
+      const merged = mergeCaptionSegments(prev[idx], prev[idx + 1])
+      const copy = [...prev]
+      copy.splice(idx, 2, merged)
+      return copy
+    })
+  }
+
   const addManualSegment = () => {
-    const lastEnd = segments.length ? segments[segments.length - 1].end : currentTime
+    const baseStart = segments.length
+      ? segments[segments.length - 1].end
+      : videoRef.current?.currentTime || 0
+    const safeStart = Number(Math.max(0, baseStart).toFixed(2))
+    const safeEnd = Number(
+      Math.min(media?.duration || safeStart + 2, safeStart + 2).toFixed(2)
+    )
     const newSeg: CaptionSegment = {
       id: `manual-${Date.now()}`,
-      start: Number(lastEnd.toFixed(2)),
-      end: Number((lastEnd + 2).toFixed(2)),
+      start: safeStart,
+      end: Math.max(safeStart + 0.4, safeEnd),
       text: 'New caption text',
       originalText: 'New caption text',
-      words: [],
+      words: estimateWordTimings(
+        'New caption text',
+        safeStart,
+        Math.max(safeStart + 0.4, safeEnd),
+        'manual'
+      ),
+      timingSource: 'manual',
     }
-    newSeg.words = rebuildWordsForSegment(newSeg)
-    setSegments((prev) => [...prev, newSeg])
+    commitSegments((prev) => [...prev, newSeg])
   }
 
   const deleteSegment = (id: string) => {
-    setSegments((prev) => prev.filter((s) => s.id !== id))
+    commitSegments((prev) => prev.filter((s) => s.id !== id))
   }
 
   const seekTo = (time: number) => {
     if (videoRef.current) {
       videoRef.current.currentTime = time
+      setDisplayTime(time)
+      lastRenderKeyRef.current = ''
     }
   }
 
@@ -401,100 +1106,151 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
   const handleExportVideo = async () => {
     if (!media) return
+    if (typeof MediaRecorder === 'undefined') {
+      setExportError('Video recording export is not supported in this browser.')
+      return
+    }
+
+    cancelExportRef.current = false
+    setExportError(null)
     setIsExporting(true)
     setExportProgress(1)
+    setShowExportMenu(false)
 
-    const exportVideo = document.createElement('video')
-    exportVideo.src = media.url
-    exportVideo.muted = false
-    exportVideo.playsInline = true
-    exportVideo.crossOrigin = 'anonymous'
-
-    await new Promise<void>((resolve, reject) => {
-      exportVideo.onloadedmetadata = () => resolve()
-      exportVideo.onerror = () => reject(new Error('Failed to load video for export'))
-    })
-
-    const canvas = document.createElement('canvas')
-    canvas.width = exportVideo.videoWidth || 720
-    canvas.height = exportVideo.videoHeight || 1280
-    const ctx = canvas.getContext('2d')!
-
-    const audioCtx = new AudioContext()
-    const sourceNode = audioCtx.createMediaElementSource(exportVideo)
-    const destNode = audioCtx.createMediaStreamDestination()
-    sourceNode.connect(destNode)
-
-    const canvasStream = canvas.captureStream(30)
-    const combinedTracks = [
-      ...canvasStream.getVideoTracks(),
-      ...destNode.stream.getAudioTracks(),
-    ]
-    const combinedStream = new MediaStream(combinedTracks)
-
-    const preferredMimes = [
-      'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-      'video/webm;codecs=vp9,opus',
-      'video/webm;codecs=vp8,opus',
-      'video/webm',
-    ]
-    const mimeType = preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
-
-    const recorder = new MediaRecorder(
-      combinedStream,
-      mimeType ? { mimeType, videoBitsPerSecond: 5_000_000 } : undefined
-    )
-    const chunks: BlobPart[] = []
-    recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunks.push(e.data)
-    }
-
-    const donePromise = new Promise<void>((resolve) => {
-      recorder.onstop = () => {
-        const ext = mimeType.includes('mp4') ? 'mp4' : 'webm'
-        const blob = new Blob(chunks, { type: mimeType || 'video/webm' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `${media.name.replace(/\.[^/.]+$/, '')}-captioned.${ext}`
-        a.click()
-        URL.revokeObjectURL(url)
-        audioCtx.close()
-        resolve()
-      }
-    })
-
+    let exportVideo: HTMLVideoElement | null = null
+    let audioCtx: AudioContext | null = null
+    let combinedStream: MediaStream | null = null
+    let recorder: MediaRecorder | null = null
     let drawRaf = 0
-    const drawFrame = () => {
-      ctx.drawImage(exportVideo, 0, 0, canvas.width, canvas.height)
-      drawCaptionsOnCanvas(
-        ctx,
-        canvas.width,
-        canvas.height,
-        exportVideo.currentTime,
-        segments,
-        style
+
+    try {
+      exportVideo = document.createElement('video')
+      exportVideo.src = media.url
+      exportVideo.muted = false
+      exportVideo.playsInline = true
+      exportVideo.crossOrigin = 'anonymous'
+
+      await new Promise<void>((resolve, reject) => {
+        if (!exportVideo) return reject(new Error('Export player unavailable.'))
+        exportVideo.onloadedmetadata = () => resolve()
+        exportVideo.onerror = () => reject(new Error('Failed to load video stream for export.'))
+      })
+
+      const srcW = exportVideo.videoWidth || 720
+      const srcH = exportVideo.videoHeight || 1280
+      const outW = Math.max(240, Math.round((srcW * exportSettings.scale) / 2) * 2)
+      const outH = Math.max(240, Math.round((srcH * exportSettings.scale) / 2) * 2)
+
+      const canvas = document.createElement('canvas')
+      canvas.width = outW
+      canvas.height = outH
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('Could not initialize 2D export canvas.')
+
+      const AudioCtxClass =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      audioCtx = new AudioCtxClass()
+      const sourceNode = audioCtx.createMediaElementSource(exportVideo)
+      const destNode = audioCtx.createMediaStreamDestination()
+      sourceNode.connect(destNode)
+
+      const canvasStream = canvas.captureStream(exportSettings.fps)
+      const combinedTracks = [
+        ...canvasStream.getVideoTracks(),
+        ...destNode.stream.getAudioTracks(),
+      ]
+      combinedStream = new MediaStream(combinedTracks)
+
+      const chosenMime =
+        exportSettings.mimeType && MediaRecorder.isTypeSupported(exportSettings.mimeType)
+          ? exportSettings.mimeType
+          : supportedFormats[0]?.mimeType || ''
+
+      const targetBitrate =
+        exportSettings.scale === 1 ? 5_500_000 : exportSettings.scale === 0.75 ? 3_500_000 : 2_000_000
+
+      recorder = new MediaRecorder(
+        combinedStream,
+        chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: targetBitrate } : undefined
       )
-      setExportProgress(
-        Math.min(99, Math.round((exportVideo.currentTime / (exportVideo.duration || 1)) * 100))
-      )
-      if (!exportVideo.ended && !exportVideo.paused) {
-        drawRaf = requestAnimationFrame(drawFrame)
+
+      const chunks: BlobPart[] = []
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data)
       }
-    }
 
-    exportVideo.onended = () => {
+      const exportPromise = new Promise<void>((resolve, reject) => {
+        if (!recorder) return resolve()
+        recorder.onerror = () => reject(new Error('Browser video encoder encountered an error.'))
+        recorder.onstop = () => {
+          if (!cancelExportRef.current && chunks.length > 0) {
+            const ext = chosenMime.includes('mp4') ? 'mp4' : 'webm'
+            const blob = new Blob(chunks, { type: chosenMime || 'video/webm' })
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url
+            a.download = `${media.name.replace(/\.[^/.]+$/, '')}-captioned.${ext}`
+            a.click()
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+          }
+          resolve()
+        }
+      })
+
+      const activeSegments = segmentsRef.current
+      const activeStyle = styleRef.current
+
+      const drawFrame = () => {
+        if (!exportVideo) return
+        if (cancelExportRef.current) {
+          exportVideo.pause()
+          if (recorder && recorder.state !== 'inactive') recorder.stop()
+          return
+        }
+        ctx.drawImage(exportVideo, 0, 0, outW, outH)
+        drawCaptionsOnCanvas(ctx, outW, outH, exportVideo.currentTime, activeSegments, activeStyle)
+        setExportProgress(
+          Math.min(99, Math.round((exportVideo.currentTime / (exportVideo.duration || 1)) * 100))
+        )
+        if (!exportVideo.ended && !exportVideo.paused) {
+          drawRaf = requestAnimationFrame(drawFrame)
+        }
+      }
+
+      exportVideo.onended = () => {
+        cancelAnimationFrame(drawRaf)
+        setExportProgress(100)
+        if (recorder && recorder.state !== 'inactive') recorder.stop()
+      }
+
+      recorder.start(250)
+      await exportVideo.play()
+      drawFrame()
+      await exportPromise
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Video export failed.')
+    } finally {
       cancelAnimationFrame(drawRaf)
-      setExportProgress(100)
-      recorder.stop()
+      if (exportVideo) {
+        exportVideo.pause()
+        exportVideo.src = ''
+      }
+      if (combinedStream) {
+        combinedStream.getTracks().forEach((t) => t.stop())
+      }
+      if (audioCtx) {
+        await audioCtx.close().catch(() => {})
+      }
+      setIsExporting(false)
     }
-
-    recorder.start(200)
-    await exportVideo.play()
-    drawFrame()
-    await donePromise
-    setIsExporting(false)
   }
+
+  const isBusy =
+    aiStatus === 'extracting' ||
+    aiStatus === 'loading' ||
+    aiStatus === 'transcribing' ||
+    aiStatus === 'aligning'
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 pt-4 sm:px-6">
@@ -513,12 +1269,12 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
               Auto Caption & Lyrics Studio
             </h2>
             <p className="text-[11px] text-studio-cyan">
-              Hinglish / Gujlish ABC · Original Script · English Translation · Custom Fonts
+              Plain Default · {ALL_CAPTION_TEMPLATES.length} Pro Templates · {CAPTION_FONTS.length} Fonts · Mixed-Font Build
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex flex-wrap items-center gap-2">
           <button
             disabled={!segments.length}
             onClick={() => downloadSRT(segments, media?.name)}
@@ -530,23 +1286,132 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
           <button
             disabled={!media || isExporting}
-            onClick={handleExportVideo}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-studio-neon px-4 py-2 text-xs font-extrabold text-studio-bg shadow-[0_0_20px_-4px_rgba(34,255,136,0.5)] transition hover:brightness-110 disabled:opacity-40"
+            onClick={() => setShowExportMenu((v) => !v)}
+            title="Export format, resolution & FPS"
+            className="inline-flex items-center justify-center rounded-xl border border-studio-border bg-studio-bg p-2 text-studio-muted transition hover:border-studio-cyan hover:text-white disabled:opacity-40"
           >
-            {isExporting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Rendering {exportProgress}%
-              </>
-            ) : (
-              <>
-                <Download className="h-4 w-4" />
-                Export Video
-              </>
-            )}
+            <Settings2 className="h-4 w-4" />
           </button>
+
+          {isExporting ? (
+            <button
+              onClick={() => {
+                cancelExportRef.current = true
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/60 bg-red-500/20 px-3.5 py-2 text-xs font-extrabold text-red-200 transition hover:bg-red-500/30"
+            >
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {exportProgress}% · Cancel
+            </button>
+          ) : (
+            <button
+              disabled={!media}
+              onClick={handleExportVideo}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-studio-neon px-4 py-2 text-xs font-extrabold text-studio-bg shadow-[0_0_20px_-4px_rgba(34,255,136,0.5)] transition hover:brightness-110 disabled:opacity-40"
+            >
+              <Download className="h-4 w-4" />
+              Export Video
+            </button>
+          )}
+
+          {showExportMenu && (
+            <div className="absolute right-0 top-12 z-40 w-72 rounded-2xl border border-studio-border bg-studio-surface p-4 text-xs shadow-2xl">
+              <div className="mb-3 flex items-center justify-between">
+                <span className="font-bold text-white">Browser Export Settings</span>
+                <button
+                  onClick={() => setShowExportMenu(false)}
+                  className="text-studio-muted hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
+                    Supported Format
+                  </label>
+                  <select
+                    value={exportSettings.mimeType}
+                    onChange={(e) =>
+                      setExportSettings({ ...exportSettings, mimeType: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5 text-white"
+                  >
+                    {supportedFormats.length > 0 ? (
+                      supportedFormats.map((fmt) => (
+                        <option key={fmt.mimeType} value={fmt.mimeType}>
+                          {fmt.label}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="">Default Browser Format</option>
+                    )}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
+                      Resolution
+                    </label>
+                    <select
+                      value={exportSettings.scale}
+                      onChange={(e) =>
+                        setExportSettings({
+                          ...exportSettings,
+                          scale: parseFloat(e.target.value) as 1 | 0.75 | 0.5,
+                        })
+                      }
+                      className="w-full rounded-lg border border-studio-border bg-studio-bg px-2 py-1.5 text-white"
+                    >
+                      <option value={1}>Original (100%)</option>
+                      <option value={0.75}>High (75%)</option>
+                      <option value={0.5}>Fast Mobile (50%)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
+                      Frame Rate
+                    </label>
+                    <select
+                      value={exportSettings.fps}
+                      onChange={(e) =>
+                        setExportSettings({
+                          ...exportSettings,
+                          fps: parseInt(e.target.value, 10) as 24 | 30 | 60,
+                        })
+                      }
+                      className="w-full rounded-lg border border-studio-border bg-studio-bg px-2 py-1.5 text-white"
+                    >
+                      <option value={24}>24 FPS</option>
+                      <option value={30}>30 FPS</option>
+                      <option value={60}>60 FPS</option>
+                    </select>
+                  </div>
+                </div>
+
+                <p className="text-[10px] leading-relaxed text-studio-muted">
+                  Export runs locally via MediaRecorder. Keep this tab open while rendering.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {exportError && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {exportError}
+          </span>
+          <button onClick={() => setExportError(null)} className="text-red-200 hover:text-white">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {!media ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-studio-border bg-studio-surface px-6 py-16 text-center">
@@ -555,7 +1420,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
           </div>
           <h3 className="text-base font-bold text-white">Upload a Video to Start</h3>
           <p className="mt-1 max-w-md text-xs text-studio-muted">
-            Upload any Hindi, Gujarati, or English video/song clip and output captions in English ABC or native script.
+            Upload any Hindi, Gujarati, or English video or song clip. Fast Cloud AI works smoothly on both phones and PCs.
           </p>
           <button
             onClick={() => fileInputRef.current?.click()}
@@ -576,13 +1441,27 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* LEFT: AI Controls + Live Preview */}
+          {/* LEFT: AI Controls + Interactive Drag/Resize Video Preview */}
           <div className="space-y-4 lg:col-span-7">
             <div className="rounded-2xl border border-studio-border bg-studio-surface p-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <div>
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
-                    Song / Speech Lang
+                    Audio Mode
+                  </label>
+                  <select
+                    value={transcriptionMode}
+                    onChange={(e) => setTranscriptionMode(e.target.value as TranscriptionMode)}
+                    className="w-full rounded-xl border border-studio-cyan/50 bg-studio-bg px-2.5 py-2 text-xs font-bold text-studio-cyan outline-none focus:border-studio-cyan"
+                  >
+                    <option value="song">Song / Lyrics</option>
+                    <option value="speech">Speech / Reels</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
+                    Language
                   </label>
                   <select
                     value={language}
@@ -598,60 +1477,63 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
                 <div>
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-neon">
-                    Caption Text Format
+                    Caption Script
                   </label>
                   <select
                     value={outputMode}
                     onChange={(e) => setOutputMode(e.target.value as CaptionOutputMode)}
                     className="w-full rounded-xl border border-studio-neon/50 bg-studio-bg px-2.5 py-2 text-xs font-bold text-studio-neon outline-none focus:border-studio-neon"
                   >
-                    <option value="hinglish">English ABC (Hinglish / Gujlish)</option>
-                    <option value="original">Original Script (Hindi / GU)</option>
-                    <option value="translate">English Translation</option>
+                    <option value="hinglish">English ABC</option>
+                    <option value="original">Original Script</option>
+                    <option value="translate">Translate EN</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
-                    Free AI Model
+                    AI Engine
                   </label>
                   <select
                     value={modelId}
                     onChange={(e) => setModelId(e.target.value as ModelChoice)}
                     className="w-full rounded-xl border border-studio-border bg-studio-bg px-2.5 py-2 text-xs font-semibold text-white outline-none focus:border-studio-neon"
                   >
-                    <option value="Xenova/whisper-small">Whisper Small (Best Beat)</option>
-                    <option value="onnx-community/whisper-large-v3-turbo">
-                      Whisper Large-v3-Turbo
-                    </option>
-                    <option value="Xenova/whisper-base">Whisper Base (Fast)</option>
+                    <option value="cloud-turbo">Cloud Fast (Phone & PC)</option>
+                    <option value="cloud-large">Cloud Pro (Large-v3)</option>
+                    <option value="Xenova/whisper-small">Local Offline (Small ~240MB)</option>
+                    <option value="Xenova/whisper-base">Local Offline (Base ~75MB)</option>
                   </select>
                 </div>
 
                 <div className="flex items-end">
-                  <button
-                    disabled={
-                      aiStatus === 'extracting' ||
-                      aiStatus === 'loading' ||
-                      aiStatus === 'transcribing'
-                    }
-                    onClick={handleGenerateCaptions}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-studio-neon to-studio-cyan px-3 py-2 text-xs font-extrabold text-studio-bg shadow-[0_0_20px_-4px_rgba(34,255,136,0.45)] transition hover:brightness-110 disabled:opacity-50"
-                  >
-                    {aiStatus === 'extracting' ||
-                    aiStatus === 'loading' ||
-                    aiStatus === 'transcribing' ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Running...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="h-4 w-4" />
-                        Auto Captions
-                      </>
-                    )}
-                  </button>
+                  {isBusy && abortControllerRef.current ? (
+                    <button
+                      onClick={handleCancelCloudAI}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-red-500/60 bg-red-500/20 px-3 py-2 text-xs font-extrabold text-red-200 transition hover:bg-red-500/30"
+                    >
+                      <X className="h-4 w-4" />
+                      Cancel
+                    </button>
+                  ) : (
+                    <button
+                      disabled={isBusy}
+                      onClick={handleGenerateCaptions}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-studio-neon to-studio-cyan px-3 py-2 text-xs font-extrabold text-studio-bg shadow-[0_0_20px_-4px_rgba(34,255,136,0.45)] transition hover:brightness-110 disabled:opacity-50"
+                    >
+                      {isBusy ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Working...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-4 w-4" />
+                          Auto Captions
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -659,25 +1541,53 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
-                    checked={vocalFilter}
-                    onChange={(e) => setVocalFilter(e.target.checked)}
+                    checked={vocalEqFocus}
+                    onChange={(e) => setVocalEqFocus(e.target.checked)}
                     className="accent-[#22FF88]"
                   />
-                  <span>Vocal Boost Filter (cuts bass for songs)</span>
+                  <span>Vocal EQ Focus (non-AI bass/treble trim)</span>
                 </label>
 
                 {segments.length > 0 && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      disabled={isBusy}
+                      onClick={handleAlignWordsToAudio}
+                      title="Align word starts to local audio energy onsets"
+                      className="inline-flex items-center gap-1 rounded-lg border border-studio-cyan/40 bg-studio-cyan/10 px-2.5 py-1 text-[11px] font-bold text-studio-cyan hover:bg-studio-cyan/20 disabled:opacity-40"
+                    >
+                      <Wand2 className="h-3 w-3" />
+                      Align Words
+                    </button>
+
+                    <div className="inline-flex items-center overflow-hidden rounded-lg border border-studio-border bg-studio-bg">
+                      <button
+                        onClick={() => shiftAllTimings(-0.1)}
+                        className="px-2 py-1 text-[11px] font-bold text-white hover:bg-studio-elevated"
+                      >
+                        -0.1s
+                      </button>
+                      <span className="border-x border-studio-border px-1.5 py-1 text-[10px] text-studio-muted">
+                        Sync
+                      </span>
+                      <button
+                        onClick={() => shiftAllTimings(0.1)}
+                        className="px-2 py-1 text-[11px] font-bold text-white hover:bg-studio-elevated"
+                      >
+                        +0.1s
+                      </button>
+                    </div>
+
                     <button
                       onClick={convertAllSegmentsToABC}
                       className="inline-flex items-center gap-1 rounded-lg border border-studio-neon/40 bg-studio-neon/10 px-2.5 py-1 text-[11px] font-bold text-studio-neon hover:bg-studio-neon/20"
                     >
                       <Languages className="h-3 w-3" />
-                      Switch to English ABC
+                      ABC
                     </button>
                     <button
                       onClick={restoreOriginalScript}
-                      className="rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1 text-[11px] font-semibold text-white hover:border-studio-cyan"
+                      className="rounded-lg border border-studio-border bg-studio-bg px-2 py-1 text-[11px] font-semibold text-white hover:border-studio-cyan"
                     >
                       Original
                     </button>
@@ -697,8 +1607,8 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                             : 'text-studio-cyan'
                       }`}
                     >
-                      {aiStatus === 'error' && <AlertCircle className="h-3.5 w-3.5" />}
-                      {aiStatus === 'done' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                      {aiStatus === 'error' && <AlertCircle className="h-3.5 w-3.5 shrink-0" />}
+                      {aiStatus === 'done' && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
                       {aiMessage}
                     </span>
                     {aiStatus !== 'error' && (
@@ -717,21 +1627,69 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
               )}
             </div>
 
-            {/* Live Video + Synced Canvas Stage */}
+            {/* Interactive Video + Draggable/Resizable Caption Stage */}
             <div className="overflow-hidden rounded-2xl border border-studio-border bg-black">
-              <div className="relative mx-auto flex max-h-[520px] items-center justify-center">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-studio-border bg-studio-surface/90 px-3.5 py-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-medium text-studio-cyan">
+                  <Move className="h-3.5 w-3.5" />
+                  Drag text anywhere · Green dot to resize
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => updateStyle(DEFAULT_PLAIN_STYLE)}
+                    title="Reset to clean Plain Text (no template effect)"
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
+                      style.animation === 'none'
+                        ? 'border-studio-neon bg-studio-neon/15 text-studio-neon'
+                        : 'border-studio-border bg-studio-bg text-studio-muted hover:text-white'
+                    }`}
+                  >
+                    <Type className="h-2.5 w-2.5" />
+                    Plain Text
+                  </button>
+                  <button
+                    onClick={() => updateStyle((p) => ({ ...p, positionX: 50, positionY: 18 }))}
+                    className="rounded-md border border-studio-border bg-studio-bg px-2 py-0.5 text-[10px] font-semibold text-studio-muted hover:border-studio-cyan hover:text-white"
+                  >
+                    Top
+                  </button>
+                  <button
+                    onClick={() => updateStyle((p) => ({ ...p, positionX: 50, positionY: 50 }))}
+                    className="inline-flex items-center gap-1 rounded-md border border-studio-border bg-studio-bg px-2 py-0.5 text-[10px] font-semibold text-studio-neon hover:border-studio-neon"
+                  >
+                    <Crosshair className="h-2.5 w-2.5" />
+                    Center
+                  </button>
+                  <button
+                    onClick={() => updateStyle((p) => ({ ...p, positionX: 50, positionY: 80 }))}
+                    className="rounded-md border border-studio-border bg-studio-bg px-2 py-0.5 text-[10px] font-semibold text-studio-muted hover:border-studio-cyan hover:text-white"
+                  >
+                    Bottom
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative mx-auto flex max-h-[520px] items-center justify-center select-none">
                 <video
                   ref={videoRef}
                   src={media.url}
                   playsInline
                   onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
-                  onClick={togglePlay}
-                  className="max-h-[520px] w-full cursor-pointer object-contain"
+                  onPause={() => {
+                    setIsPlaying(false)
+                    if (videoRef.current) setDisplayTime(videoRef.current.currentTime)
+                  }}
+                  className="max-h-[520px] w-full object-contain"
                 />
                 <canvas
                   ref={overlayCanvasRef}
-                  className="pointer-events-none absolute inset-0 mx-auto h-full max-h-[520px] w-full object-contain"
+                  onPointerDown={handleCanvasPointerDown}
+                  onPointerMove={handleCanvasPointerMove}
+                  onPointerUp={handleCanvasPointerUp}
+                  onPointerCancel={handleCanvasPointerUp}
+                  onPointerLeave={handleCanvasPointerLeave}
+                  style={{ cursor: canvasCursor }}
+                  className="absolute inset-0 mx-auto h-full max-h-[520px] w-full touch-none object-contain"
                 />
               </div>
 
@@ -747,18 +1705,18 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   min={0}
                   max={media.duration || 1}
                   step={0.05}
-                  value={currentTime}
+                  value={displayTime}
                   onChange={(e) => seekTo(parseFloat(e.target.value))}
                   className="h-1.5 flex-1 cursor-pointer accent-[#22FF88]"
                 />
                 <span className="font-mono text-xs text-studio-muted">
-                  {currentTime.toFixed(1)}s / {media.duration.toFixed(1)}s
+                  {displayTime.toFixed(1)}s / {media.duration.toFixed(1)}s
                 </span>
               </div>
             </div>
           </div>
 
-          {/* RIGHT: 3-Tab Panel (Styles + Fonts / Lines / Lyrics Sync) */}
+          {/* RIGHT: 3-Tab Panel (108 Templates & 34 Fonts / Lines + Word Chips / Lyrics Sync) */}
           <div className="flex flex-col rounded-2xl border border-studio-border bg-studio-surface lg:col-span-5">
             <div className="grid grid-cols-3 border-b border-studio-border p-1.5">
               <button
@@ -770,7 +1728,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                 }`}
               >
                 <Sliders className="h-3.5 w-3.5" />
-                Fonts & Styles
+                Templates & Fonts
               </button>
               <button
                 onClick={() => setActiveTab('timeline')}
@@ -797,300 +1755,855 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
             </div>
 
             {activeTab === 'style' && (
-              <div className="space-y-4 overflow-y-auto p-4 text-xs">
-                {/* Font Family Picker */}
-                <div>
-                  <label className="mb-2 block text-[11px] font-bold uppercase text-studio-neon">
-                    Caption Font Style
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {CAPTION_FONTS.map((font) => {
-                      const active = style.fontFamily === font.value
-                      return (
+              <div className="flex max-h-[620px] flex-col p-4 text-xs">
+                {/* Sub-tabs: Templates (108) / Fonts (34) / Style & Glow */}
+                <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-xl bg-studio-bg p-1">
+                  <button
+                    onClick={() => setStyleSection('templates')}
+                    className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                      styleSection === 'templates'
+                        ? 'bg-studio-neon text-studio-bg'
+                        : 'text-studio-muted hover:text-white'
+                    }`}
+                  >
+                    Templates ({ALL_CAPTION_TEMPLATES.length})
+                  </button>
+                  <button
+                    onClick={() => setStyleSection('fonts')}
+                    className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                      styleSection === 'fonts'
+                        ? 'bg-studio-neon text-studio-bg'
+                        : 'text-studio-muted hover:text-white'
+                    }`}
+                  >
+                    Fonts ({CAPTION_FONTS.length})
+                  </button>
+                  <button
+                    onClick={() => setStyleSection('customize')}
+                    className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                      styleSection === 'customize'
+                        ? 'bg-studio-neon text-studio-bg'
+                        : 'text-studio-muted hover:text-white'
+                    }`}
+                  >
+                    Style & Glow
+                  </button>
+                </div>
+
+                {/* SUB-TAB 1: 108 SEARCHABLE PRO TEMPLATES (INCLUDING PLAIN DEFAULT & MIXED FONT) */}
+                {styleSection === 'templates' && (
+                  <div className="flex flex-1 flex-col space-y-2.5 overflow-hidden">
+                    <input
+                      type="text"
+                      value={templateSearch}
+                      onChange={(e) => setTemplateSearch(e.target.value)}
+                      placeholder="Find a template (e.g. Plain, Scribble, Rose, Gujarati, Neon)..."
+                      className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white outline-none focus:border-studio-neon"
+                    />
+
+                    <div className="flex flex-wrap gap-1">
+                      {TEMPLATE_CATEGORIES.map((cat) => (
                         <button
-                          key={font.label}
-                          onClick={() => setStyle({ ...style, fontFamily: font.value })}
-                          className={`rounded-xl border px-3 py-2 text-left transition ${
-                            active
-                              ? 'border-studio-neon bg-studio-neon/10 text-studio-neon'
-                              : 'border-studio-border bg-studio-bg text-white hover:border-studio-cyan/50'
+                          key={cat.id}
+                          onClick={() => setTemplateCategory(cat.id)}
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                            templateCategory === cat.id
+                              ? 'bg-studio-cyan text-studio-bg'
+                              : 'border border-studio-border bg-studio-bg text-studio-muted hover:text-white'
                           }`}
                         >
-                          <span
-                            className="block truncate text-sm font-bold"
-                            style={{ fontFamily: font.value }}
-                          >
-                            {font.label}
-                          </span>
-                          <span className="text-[10px] text-studio-muted">{font.tag}</span>
+                          {cat.label}
                         </button>
-                      )
-                    })}
-                  </div>
-                </div>
+                      ))}
+                    </div>
 
-                {/* Presets */}
-                <div>
-                  <label className="mb-2 block text-[11px] font-bold uppercase text-studio-muted">
-                    Caption Presets
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {CAPTION_PRESETS.map((preset) => (
-                      <button
-                        key={preset.presetName}
-                        onClick={() => setStyle(preset)}
-                        className={`rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
-                          style.presetName === preset.presetName
-                            ? 'border-studio-cyan bg-studio-cyan/10 text-studio-cyan'
-                            : 'border-studio-border bg-studio-bg text-white hover:border-studio-cyan/50'
-                        }`}
+                    <div className="grid grid-cols-2 gap-2.5 overflow-y-auto pr-1">
+                      {filteredTemplates.map((preset) => {
+                        const isSelected = style.presetName === preset.presetName
+                        const isPlain = preset.animation === 'none'
+                        const isDarkText = preset.textColor.toLowerCase() === '#1e1410'
+
+                        return (
+                          <button
+                            key={preset.presetName}
+                            onClick={() => applyTemplate(preset)}
+                            className={`flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${
+                              isSelected
+                                ? 'border-studio-neon bg-studio-elevated shadow-[0_0_16px_-6px_rgba(34,255,136,0.5)]'
+                                : 'border-studio-border bg-studio-bg hover:border-studio-cyan/60'
+                            }`}
+                          >
+                            {/* Visual Miniature Preview (Shows Plain, Dual-Font, Build, Box, Glow) */}
+                            <div
+                              className={`mb-2 flex h-14 w-full items-center justify-center overflow-hidden rounded-lg px-2 ${
+                                isDarkText
+                                  ? 'bg-gradient-to-br from-[#FDBA74] via-[#FB923C] to-[#F472B6]'
+                                  : 'bg-gradient-to-br from-[#0B1218] via-[#101E28] to-[#080D10]'
+                              }`}
+                            >
+                              <span
+                                className="truncate px-1.5 py-0.5 text-sm leading-tight"
+                                style={{
+                                  fontFamily: preset.fontFamily,
+                                  fontWeight: preset.fontWeight,
+                                  fontStyle: preset.fontStyle,
+                                  color: preset.textColor,
+                                  textTransform: preset.uppercase ? 'uppercase' : 'none',
+                                  backgroundColor:
+                                    preset.bgOpacity > 0 ? preset.bgColor : 'transparent',
+                                  borderRadius: preset.bgOpacity > 0 ? '6px' : undefined,
+                                  textShadow:
+                                    preset.glowBlur > 0
+                                      ? `0 0 10px ${preset.glowColor}`
+                                      : preset.shadow
+                                        ? '0 2px 4px rgba(0,0,0,0.9)'
+                                        : undefined,
+                                }}
+                              >
+                                {isPlain ? (
+                                  'pure lyrics'
+                                ) : (
+                                  <>
+                                    go{' '}
+                                    <span
+                                      style={{
+                                        fontFamily: preset.accentFontFamily || preset.fontFamily,
+                                        fontStyle: preset.accentFontFamily
+                                          ? preset.accentFontStyle || 'italic'
+                                          : preset.fontStyle,
+                                        color:
+                                          preset.animation === 'box'
+                                            ? '#080D10'
+                                            : preset.highlightColor,
+                                        backgroundColor:
+                                          preset.animation === 'box'
+                                            ? preset.highlightColor
+                                            : 'transparent',
+                                        borderRadius: preset.animation === 'box' ? '4px' : undefined,
+                                        padding: preset.animation === 'box' ? '0 4px' : undefined,
+                                      }}
+                                    >
+                                      viral
+                                    </span>
+                                  </>
+                                )}
+                              </span>
+                            </div>
+
+                            <div className="flex items-start justify-between gap-1">
+                              <div className="min-w-0">
+                                <span className="block truncate text-[11px] font-extrabold text-white">
+                                  {preset.presetName}
+                                </span>
+                                <span className="block truncate text-[9px] text-studio-cyan">
+                                  {preset.templateTag || preset.animation}
+                                </span>
+                              </div>
+                              {preset.progressiveBuild && (
+                                <span className="shrink-0 rounded bg-studio-elevated px-1.5 py-0.5 text-[8px] font-bold uppercase text-studio-neon">
+                                  Build
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* SUB-TAB 2: 34 CATEGORIZED FONTS */}
+                {styleSection === 'fonts' && (
+                  <div className="flex flex-1 flex-col space-y-2.5 overflow-hidden">
+                    <input
+                      type="text"
+                      value={fontSearch}
+                      onChange={(e) => setFontSearch(e.target.value)}
+                      placeholder="Search font (e.g. Shrikhand, Rozha, Montserrat)..."
+                      className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white outline-none focus:border-studio-neon"
+                    />
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {FONT_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat.id}
+                          onClick={() => setFontCategory(cat.id)}
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                            fontCategory === cat.id
+                              ? 'bg-studio-cyan text-studio-bg'
+                              : 'border border-studio-border bg-studio-bg text-studio-muted hover:text-white'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 overflow-y-auto pr-1">
+                      {filteredFonts.map((font) => {
+                        const active = style.fontFamily === font.value
+                        return (
+                          <button
+                            key={font.label}
+                            onClick={() => updateStyle((p) => ({ ...p, fontFamily: font.value }))}
+                            className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                              active
+                                ? 'border-studio-neon bg-studio-neon/10 text-studio-neon'
+                                : 'border-studio-border bg-studio-bg text-white hover:border-studio-cyan/50'
+                            }`}
+                          >
+                            <span
+                              className="block truncate text-base font-bold"
+                              style={{ fontFamily: font.value }}
+                            >
+                              {font.sample}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[11px] font-semibold text-white/90">
+                              {font.label}
+                            </span>
+                            <span className="text-[9px] text-studio-muted">{font.tag}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* SUB-TAB 3: STYLE, MIXED ACCENT FONT, BOLD/ITALIC/GLOW */}
+                {styleSection === 'customize' && (
+                  <div className="space-y-4 overflow-y-auto pr-1">
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase text-studio-neon">
+                        Text Format & Alignment
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          onClick={() =>
+                            updateStyle((p) => ({
+                              ...p,
+                              fontWeight:
+                                p.fontWeight === '900' || p.fontWeight === '800' ? '600' : '900',
+                            }))
+                          }
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                            style.fontWeight === '900' || style.fontWeight === '800'
+                              ? 'border-studio-neon bg-studio-neon/15 text-studio-neon'
+                              : 'border-studio-border bg-studio-bg text-studio-muted'
+                          }`}
+                        >
+                          <Bold className="h-3.5 w-3.5" />
+                          Bold
+                        </button>
+
+                        <button
+                          onClick={() =>
+                            updateStyle((p) => ({
+                              ...p,
+                              fontStyle: p.fontStyle === 'italic' ? 'normal' : 'italic',
+                            }))
+                          }
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                            style.fontStyle === 'italic'
+                              ? 'border-studio-neon bg-studio-neon/15 text-studio-neon'
+                              : 'border-studio-border bg-studio-bg text-studio-muted'
+                          }`}
+                        >
+                          <Italic className="h-3.5 w-3.5" />
+                          Italic
+                        </button>
+
+                        <button
+                          onClick={() => updateStyle((p) => ({ ...p, underline: !p.underline }))}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                            style.underline
+                              ? 'border-studio-neon bg-studio-neon/15 text-studio-neon'
+                              : 'border-studio-border bg-studio-bg text-studio-muted'
+                          }`}
+                        >
+                          <Underline className="h-3.5 w-3.5" />
+                        </button>
+
+                        <div className="ml-auto flex items-center overflow-hidden rounded-lg border border-studio-border bg-studio-bg">
+                          {(
+                            [
+                              { id: 'left', Icon: AlignLeft },
+                              { id: 'center', Icon: AlignCenter },
+                              { id: 'right', Icon: AlignRight },
+                            ] as const
+                          ).map(({ id, Icon }) => (
+                            <button
+                              key={id}
+                              onClick={() => updateStyle((p) => ({ ...p, textAlign: id }))}
+                              className={`p-1.5 ${
+                                style.textAlign === id
+                                  ? 'bg-studio-cyan text-studio-bg'
+                                  : 'text-studio-muted hover:text-white'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Mode & Animation */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
+                          Caption Mode
+                        </label>
+                        <select
+                          value={style.mode}
+                          onChange={(e) =>
+                            updateStyle((p) => ({
+                              ...p,
+                              mode: e.target.value as CaptionDisplayMode,
+                            }))
+                          }
+                          className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white"
+                        >
+                          <option value="sentence">Plain Line / Sentence</option>
+                          <option value="word">Word-by-Word</option>
+                          <option value="single">1 Word Pop (Single)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
+                          Animation Effect
+                        </label>
+                        <select
+                          value={style.animation}
+                          onChange={(e) =>
+                            updateStyle((p) => ({
+                              ...p,
+                              animation: e.target.value as CaptionStyle['animation'],
+                            }))
+                          }
+                          className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white"
+                        >
+                          <option value="none">None (Pure Plain Text)</option>
+                          <option value="build">Word Build (Beat Reveal)</option>
+                          <option value="fade">Smooth Lyric Fade</option>
+                          <option value="slide">Slide Up Line</option>
+                          <option value="pop">Pop Highlight</option>
+                          <option value="bounce">Bounce Hop</option>
+                          <option value="karaoke">Karaoke Sweep</option>
+                          <option value="glow">Neon Glow Pulse</option>
+                          <option value="box">Active Pill Box</option>
+                          <option value="highlight">Color Highlight</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Mixed Dual-Font Accent Picker */}
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase text-studio-cyan">
+                        Mixed Accent Font (for Spoken / Emphasized Words)
+                      </label>
+                      <select
+                        value={style.accentFontFamily || ''}
+                        onChange={(e) =>
+                          updateStyle((p) => ({
+                            ...p,
+                            accentFontFamily: e.target.value,
+                            accentScale: e.target.value ? p.accentScale || 1.2 : 1.0,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white"
                       >
-                        {preset.presetName}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-studio-muted">
-                      Caption Mode
-                    </label>
-                    <select
-                      value={style.mode}
-                      onChange={(e) =>
-                        setStyle({ ...style, mode: e.target.value as 'word' | 'sentence' })
-                      }
-                      className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white"
-                    >
-                      <option value="word">Word-by-Word</option>
-                      <option value="sentence">Sentence</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-studio-muted">
-                      Word Effect
-                    </label>
-                    <select
-                      value={style.animation}
-                      onChange={(e) =>
-                        setStyle({
-                          ...style,
-                          animation: e.target.value as CaptionStyle['animation'],
-                        })
-                      }
-                      className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white"
-                    >
-                      <option value="pop">Pop Highlight</option>
-                      <option value="box">Active Pill Box</option>
-                      <option value="karaoke">Karaoke Fill</option>
-                      <option value="highlight">Color Highlight</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="rounded-xl border border-studio-border bg-studio-bg p-2">
-                    <span className="block text-[10px] text-studio-muted">Text Color</span>
-                    <input
-                      type="color"
-                      value={style.textColor}
-                      onChange={(e) => setStyle({ ...style, textColor: e.target.value })}
-                      className="mt-1 h-7 w-full cursor-pointer rounded bg-transparent"
-                    />
-                  </label>
-                  <label className="rounded-xl border border-studio-border bg-studio-bg p-2">
-                    <span className="block text-[10px] text-studio-muted">Highlight</span>
-                    <input
-                      type="color"
-                      value={style.highlightColor}
-                      onChange={(e) => setStyle({ ...style, highlightColor: e.target.value })}
-                      className="mt-1 h-7 w-full cursor-pointer rounded bg-transparent"
-                    />
-                  </label>
-                  <label className="rounded-xl border border-studio-border bg-studio-bg p-2">
-                    <span className="block text-[10px] text-studio-muted">Outline</span>
-                    <input
-                      type="color"
-                      value={style.strokeColor}
-                      onChange={(e) => setStyle({ ...style, strokeColor: e.target.value })}
-                      className="mt-1 h-7 w-full cursor-pointer rounded bg-transparent"
-                    />
-                  </label>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <div className="flex justify-between text-[11px] text-studio-muted">
-                      <span>Font Size</span>
-                      <span className="font-mono text-white">{style.fontSize.toFixed(1)}%</span>
+                        <option value="">Same as Base Font (No Mixed Font)</option>
+                        {CAPTION_FONTS.map((font) => (
+                          <option key={font.label} value={font.value}>
+                            {font.label} ({font.tag})
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                    <input
-                      type="range"
-                      min={2.5}
-                      max={9}
-                      step={0.1}
-                      value={style.fontSize}
-                      onChange={(e) => setStyle({ ...style, fontSize: parseFloat(e.target.value) })}
-                      className="w-full accent-[#22FF88]"
-                    />
-                  </div>
 
-                  <div>
-                    <div className="flex justify-between text-[11px] text-studio-muted">
-                      <span>Vertical Position</span>
-                      <span className="font-mono text-white">{style.positionY}%</span>
+                    {/* Colors Grid */}
+                    <div className="grid grid-cols-4 gap-2">
+                      <label className="rounded-xl border border-studio-border bg-studio-bg p-2">
+                        <span className="block text-[9px] text-studio-muted">Text</span>
+                        <input
+                          type="color"
+                          value={style.textColor}
+                          onChange={(e) => updateStyle((p) => ({ ...p, textColor: e.target.value }))}
+                          className="mt-1 h-6 w-full cursor-pointer rounded bg-transparent"
+                        />
+                      </label>
+                      <label className="rounded-xl border border-studio-border bg-studio-bg p-2">
+                        <span className="block text-[9px] text-studio-muted">Highlight</span>
+                        <input
+                          type="color"
+                          value={style.highlightColor}
+                          onChange={(e) =>
+                            updateStyle((p) => ({ ...p, highlightColor: e.target.value }))
+                          }
+                          className="mt-1 h-6 w-full cursor-pointer rounded bg-transparent"
+                        />
+                      </label>
+                      <label className="rounded-xl border border-studio-border bg-studio-bg p-2">
+                        <span className="block text-[9px] text-studio-muted">Outline</span>
+                        <input
+                          type="color"
+                          value={style.strokeColor}
+                          onChange={(e) =>
+                            updateStyle((p) => ({ ...p, strokeColor: e.target.value }))
+                          }
+                          className="mt-1 h-6 w-full cursor-pointer rounded bg-transparent"
+                        />
+                      </label>
+                      <label className="rounded-xl border border-studio-border bg-studio-bg p-2">
+                        <span className="block text-[9px] text-studio-muted">Glow</span>
+                        <input
+                          type="color"
+                          value={style.glowColor}
+                          onChange={(e) => updateStyle((p) => ({ ...p, glowColor: e.target.value }))}
+                          className="mt-1 h-6 w-full cursor-pointer rounded bg-transparent"
+                        />
+                      </label>
                     </div>
-                    <input
-                      type="range"
-                      min={15}
-                      max={92}
-                      step={1}
-                      value={style.positionY}
-                      onChange={(e) =>
-                        setStyle({ ...style, positionY: parseInt(e.target.value, 10) })
-                      }
-                      className="w-full accent-[#00E5FF]"
-                    />
-                  </div>
 
-                  <div>
-                    <div className="flex justify-between text-[11px] text-studio-muted">
-                      <span>Background Box Opacity</span>
-                      <span className="font-mono text-white">{Math.round(style.bgOpacity * 100)}%</span>
+                    {/* Fine Sliders */}
+                    <div className="space-y-3">
+                      <div>
+                        <div className="flex justify-between text-[11px] text-studio-muted">
+                          <span>Font Size (or drag green corner dot)</span>
+                          <span className="font-mono text-white">{style.fontSize.toFixed(1)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={2.2}
+                          max={12.5}
+                          step={0.1}
+                          value={style.fontSize}
+                          onChange={(e) =>
+                            updateStyle((p) => ({ ...p, fontSize: parseFloat(e.target.value) }))
+                          }
+                          className="w-full accent-[#22FF88]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <div className="flex justify-between text-[11px] text-studio-muted">
+                            <span>Horizontal X</span>
+                            <span className="font-mono text-white">{style.positionX}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={10}
+                            max={90}
+                            step={1}
+                            value={style.positionX}
+                            onChange={(e) =>
+                              updateStyle((p) => ({
+                                ...p,
+                                positionX: parseInt(e.target.value, 10),
+                              }))
+                            }
+                            className="w-full accent-[#00E5FF]"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[11px] text-studio-muted">
+                            <span>Vertical Y</span>
+                            <span className="font-mono text-white">{style.positionY}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={10}
+                            max={92}
+                            step={1}
+                            value={style.positionY}
+                            onChange={(e) =>
+                              updateStyle((p) => ({
+                                ...p,
+                                positionY: parseInt(e.target.value, 10),
+                              }))
+                            }
+                            className="w-full accent-[#00E5FF]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <div className="flex justify-between text-[11px] text-studio-muted">
+                            <span>Neon Glow</span>
+                            <span className="font-mono text-white">{style.glowBlur}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={30}
+                            step={1}
+                            value={style.glowBlur}
+                            onChange={(e) =>
+                              updateStyle((p) => ({
+                                ...p,
+                                glowBlur: parseInt(e.target.value, 10),
+                              }))
+                            }
+                            className="w-full accent-[#22FF88]"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[11px] text-studio-muted">
+                            <span>Letter Spacing</span>
+                            <span className="font-mono text-white">{style.letterSpacing}px</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-2}
+                            max={8}
+                            step={0.5}
+                            value={style.letterSpacing}
+                            onChange={(e) =>
+                              updateStyle((p) => ({
+                                ...p,
+                                letterSpacing: parseFloat(e.target.value),
+                              }))
+                            }
+                            className="w-full accent-[#00E5FF]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <div className="flex justify-between text-[11px] text-studio-muted">
+                            <span>Box Opacity</span>
+                            <span className="font-mono text-white">
+                              {Math.round(style.bgOpacity * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={style.bgOpacity}
+                            onChange={(e) =>
+                              updateStyle((p) => ({
+                                ...p,
+                                bgOpacity: parseFloat(e.target.value),
+                              }))
+                            }
+                            className="w-full accent-[#00E5FF]"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[11px] text-studio-muted">
+                            <span>Outline</span>
+                            <span className="font-mono text-white">{style.strokeWidth}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={10}
+                            step={1}
+                            value={style.strokeWidth}
+                            onChange={(e) =>
+                              updateStyle((p) => ({
+                                ...p,
+                                strokeWidth: parseInt(e.target.value, 10),
+                              }))
+                            }
+                            className="w-full accent-[#22FF88]"
+                          />
+                        </div>
+                      </div>
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={style.bgOpacity}
-                      onChange={(e) => setStyle({ ...style, bgOpacity: parseFloat(e.target.value) })}
-                      className="w-full accent-[#00E5FF]"
-                    />
-                  </div>
 
-                  <div>
-                    <div className="flex justify-between text-[11px] text-studio-muted">
-                      <span>Outline Thickness</span>
-                      <span className="font-mono text-white">{style.strokeWidth}</span>
+                    <div className="flex flex-wrap items-center gap-4 pt-1">
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(style.progressiveBuild)}
+                          onChange={(e) =>
+                            updateStyle((p) => ({ ...p, progressiveBuild: e.target.checked }))
+                          }
+                          className="accent-[#22FF88]"
+                        />
+                        <span>Build Word-by-Word</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={style.uppercase}
+                          onChange={(e) =>
+                            updateStyle((p) => ({ ...p, uppercase: e.target.checked }))
+                          }
+                          className="accent-[#22FF88]"
+                        />
+                        <span>ALL CAPS</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={style.shadow}
+                          onChange={(e) =>
+                            updateStyle((p) => ({ ...p, shadow: e.target.checked }))
+                          }
+                          className="accent-[#22FF88]"
+                        />
+                        <span>Drop Shadow</span>
+                      </label>
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={10}
-                      step={1}
-                      value={style.strokeWidth}
-                      onChange={(e) =>
-                        setStyle({ ...style, strokeWidth: parseInt(e.target.value, 10) })
-                      }
-                      className="w-full accent-[#22FF88]"
-                    />
                   </div>
-                </div>
-
-                <div className="flex items-center gap-4 pt-1">
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={style.uppercase}
-                      onChange={(e) => setStyle({ ...style, uppercase: e.target.checked })}
-                      className="accent-[#22FF88]"
-                    />
-                    <span>ALL CAPS</span>
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={style.shadow}
-                      onChange={(e) => setStyle({ ...style, shadow: e.target.checked })}
-                      className="accent-[#22FF88]"
-                    />
-                    <span>Drop Shadow</span>
-                  </label>
-                </div>
+                )}
               </div>
             )}
 
             {activeTab === 'timeline' && (
-              <div className="flex max-h-[560px] flex-col p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-studio-muted">
-                    Click line to jump & edit
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {segments.length > 0 && (
+              <div className="flex max-h-[620px] flex-col p-4">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      disabled={history.past.length === 0}
+                      onClick={handleUndo}
+                      title="Undo (Ctrl+Z)"
+                      className="rounded-lg border border-studio-border bg-studio-bg p-1.5 text-white hover:border-studio-cyan disabled:opacity-35"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      disabled={history.future.length === 0}
+                      onClick={handleRedo}
+                      title="Redo (Ctrl+Y)"
+                      className="rounded-lg border border-studio-border bg-studio-bg p-1.5 text-white hover:border-studio-cyan disabled:opacity-35"
+                    >
+                      <Redo2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setShowSearchBar((v) => !v)}
+                      title="Search & Replace"
+                      className={`rounded-lg border p-1.5 transition ${
+                        showSearchBar
+                          ? 'border-studio-neon bg-studio-neon/15 text-studio-neon'
+                          : 'border-studio-border bg-studio-bg text-white hover:border-studio-cyan'
+                      }`}
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      onClick={() => srtInputRef.current?.click()}
+                      className="rounded-lg border border-studio-border bg-studio-bg px-2 py-1 text-[11px] font-semibold text-studio-cyan hover:border-studio-cyan"
+                    >
+                      Import .SRT
+                    </button>
+                    <input
+                      ref={srtInputRef}
+                      type="file"
+                      accept=".srt,text/plain"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0]
+                        if (f) handleImportSrtFile(f)
+                        e.target.value = ''
+                      }}
+                    />
+                  </div>
+
+                  <button
+                    onClick={addManualSegment}
+                    className="inline-flex items-center gap-1 rounded-lg bg-studio-elevated px-2.5 py-1.5 text-xs font-bold text-white hover:bg-studio-border"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </button>
+                </div>
+
+                {segments.length > 0 && (
+                  <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <button
+                      onClick={() => {
+                        commitSegments((prev) => autoPunctuateSegments(prev))
+                        setBatchNotice('Applied auto-punctuation & capitalization.')
+                      }}
+                      className="rounded-lg border border-studio-border bg-studio-bg px-2 py-1 font-semibold text-studio-muted hover:border-studio-cyan hover:text-white"
+                    >
+                      Auto Punctuate
+                    </button>
+                    <button
+                      onClick={() => {
+                        commitSegments((prev) => autoBreakLongSegments(prev, 5))
+                        setBatchNotice('Split long lines to max 5 words.')
+                      }}
+                      className="rounded-lg border border-studio-border bg-studio-bg px-2 py-1 font-semibold text-studio-muted hover:border-studio-cyan hover:text-white"
+                    >
+                      Auto Break (5w)
+                    </button>
+                    {validationIssues.length > 0 && (
                       <button
-                        onClick={convertAllSegmentsToABC}
-                        className="rounded-lg border border-studio-neon/40 bg-studio-neon/10 px-2.5 py-1.5 text-[11px] font-bold text-studio-neon"
+                        onClick={() => {
+                          commitSegments((prev) =>
+                            sanitizeAndRepairSegments(prev, media?.duration)
+                          )
+                          setBatchNotice('Repaired overlaps & invalid durations.')
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/10 px-2 py-1 font-bold text-amber-300 hover:bg-amber-400/20"
                       >
-                        ABC Mode
+                        <AlertTriangle className="h-3 w-3" />
+                        Fix {validationIssues.length} Issue(s)
                       </button>
                     )}
+                  </div>
+                )}
+
+                {showSearchBar && (
+                  <div className="mb-2.5 grid grid-cols-1 gap-1.5 rounded-xl border border-studio-border bg-studio-bg p-2.5 text-xs sm:grid-cols-3">
+                    <input
+                      type="text"
+                      placeholder="Find word..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="rounded-lg border border-studio-border bg-studio-surface px-2 py-1 text-white outline-none focus:border-studio-neon"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Replace with..."
+                      value={replaceQuery}
+                      onChange={(e) => setReplaceQuery(e.target.value)}
+                      className="rounded-lg border border-studio-border bg-studio-surface px-2 py-1 text-white outline-none focus:border-studio-neon"
+                    />
                     <button
-                      onClick={addManualSegment}
-                      className="inline-flex items-center gap-1 rounded-lg bg-studio-elevated px-2.5 py-1.5 text-xs font-bold text-white hover:bg-studio-border"
+                      onClick={() => {
+                        const { segments: updated, replacedCount } = searchAndReplaceInSegments(
+                          segments,
+                          searchQuery,
+                          replaceQuery
+                        )
+                        if (replacedCount > 0) commitSegments(updated)
+                        setBatchNotice(
+                          replacedCount > 0
+                            ? `Replaced ${replacedCount} match(es).`
+                            : 'No matching text found.'
+                        )
+                      }}
+                      className="rounded-lg bg-studio-neon px-2.5 py-1 font-extrabold text-studio-bg"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add
+                      Replace All
                     </button>
                   </div>
-                </div>
+                )}
+
+                {batchNotice && (
+                  <div className="mb-2.5 flex items-center justify-between rounded-lg border border-studio-border bg-studio-bg/90 px-2.5 py-1.5 text-[11px] text-studio-cyan">
+                    <span>{batchNotice}</span>
+                    <button onClick={() => setBatchNotice('')} className="text-studio-muted">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
 
                 {segments.length === 0 ? (
                   <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-studio-border py-12 text-center text-xs text-studio-muted">
-                    Click <strong className="text-studio-neon">Auto Captions</strong> above or use{' '}
-                    <strong className="text-studio-cyan">Lyrics Sync</strong> for exact song lyrics.
+                    Click <strong className="text-studio-neon">Auto Captions</strong> above, import{' '}
+                    <strong className="text-studio-cyan">.SRT</strong>, or use{' '}
+                    <strong className="text-studio-cyan">Lyrics Sync</strong>.
                   </div>
                 ) : (
                   <div className="space-y-2.5 overflow-y-auto pr-1">
-                    {segments.map((seg) => {
-                      const isActive = currentTime >= seg.start && currentTime <= seg.end
+                    {segments.map((seg, idx) => {
+                      const isActive = displayTime >= seg.start && displayTime <= seg.end
+                      const hasIssue = issueSegmentIds.has(seg.id)
+                      const isWordOpen = expandedWordSegId === seg.id
+                      const sourceMeta = TIMING_LABELS[seg.timingSource ?? 'estimated']
+
                       return (
                         <div
                           key={seg.id}
                           onClick={() => seekTo(seg.start)}
                           className={`rounded-xl border p-3 transition ${
-                            isActive
-                              ? 'border-studio-neon bg-studio-elevated/80'
-                              : 'border-studio-border bg-studio-bg/80 hover:border-studio-cyan/50'
+                            hasIssue
+                              ? 'border-amber-400/70 bg-amber-500/5'
+                              : isActive
+                                ? 'border-studio-neon bg-studio-elevated/80'
+                                : 'border-studio-border bg-studio-bg/80 hover:border-studio-cyan/50'
                           }`}
                         >
-                          <div className="mb-2 flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1 font-mono text-[11px]">
                               <input
                                 type="number"
-                                step={0.1}
+                                step={0.05}
                                 value={seg.start}
                                 onClick={(e) => e.stopPropagation()}
                                 onChange={(e) =>
                                   updateSegmentTime(seg.id, 'start', parseFloat(e.target.value))
                                 }
-                                className="w-16 rounded border border-studio-border bg-studio-surface px-1.5 py-0.5 text-white"
+                                className="w-15 rounded border border-studio-border bg-studio-surface px-1.5 py-0.5 text-white"
                               />
                               <span className="text-studio-muted">→</span>
                               <input
                                 type="number"
-                                step={0.1}
+                                step={0.05}
                                 value={seg.end}
                                 onClick={(e) => e.stopPropagation()}
                                 onChange={(e) =>
                                   updateSegmentTime(seg.id, 'end', parseFloat(e.target.value))
                                 }
-                                className="w-16 rounded border border-studio-border bg-studio-surface px-1.5 py-0.5 text-white"
+                                className="w-15 rounded border border-studio-border bg-studio-surface px-1.5 py-0.5 text-white"
                               />
-                              <span className="text-studio-muted">sec</span>
+                              <span
+                                className={`ml-1 rounded-full border px-1.5 py-0.5 font-sans text-[9px] font-semibold ${sourceMeta.tone}`}
+                              >
+                                {sourceMeta.label}
+                              </span>
                             </div>
 
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                deleteSegment(seg.id)
-                              }}
-                              className="rounded p-1 text-studio-muted hover:text-red-400"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setExpandedWordSegId(isWordOpen ? null : seg.id)
+                                }}
+                                title="Edit individual word timestamps"
+                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 text-[10px] font-bold ${
+                                  isWordOpen
+                                    ? 'bg-studio-cyan/20 text-studio-cyan'
+                                    : 'text-studio-muted hover:text-white'
+                                }`}
+                              >
+                                <Clock className="h-3 w-3" />
+                                Timing
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleSplitSegment(seg.id)
+                                }}
+                                title="Split line into 2 captions"
+                                className="rounded p-1 text-studio-muted hover:text-studio-cyan"
+                              >
+                                <Scissors className="h-3.5 w-3.5" />
+                              </button>
+                              {idx < segments.length - 1 && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    handleMergeWithNext(seg.id)
+                                  }}
+                                  title="Merge with next line"
+                                  className="rounded p-1 text-studio-muted hover:text-studio-neon"
+                                >
+                                  <Combine className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  deleteSegment(seg.id)
+                                }}
+                                title="Delete line"
+                                className="rounded p-1 text-studio-muted hover:text-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           <textarea
@@ -1100,6 +2613,88 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                             onChange={(e) => updateSegmentText(seg.id, e.target.value)}
                             className="w-full resize-none rounded-lg border border-studio-border bg-studio-surface p-2 text-xs font-medium text-white outline-none focus:border-studio-neon"
                           />
+
+                          {/* Clickable Word Emphasis Chips (AutoCap Style Spotlight) */}
+                          {seg.words.length > 0 && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-2 flex flex-wrap items-center gap-1"
+                            >
+                              {seg.words.map((w, wIdx) => (
+                                <button
+                                  key={`${seg.id}-chip-${wIdx}`}
+                                  onClick={() => toggleWordEmphasis(seg.id, wIdx)}
+                                  title="Tap to spotlight / accent-font this word"
+                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                                    w.emphasized
+                                      ? 'border-studio-neon bg-studio-neon/20 text-studio-neon'
+                                      : 'border-studio-border bg-studio-surface text-studio-muted hover:border-studio-cyan hover:text-white'
+                                  }`}
+                                >
+                                  {w.word}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {isWordOpen && seg.words.length > 0 && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-2 space-y-1.5 rounded-lg border border-studio-border bg-studio-surface/80 p-2"
+                            >
+                              <span className="block text-[10px] font-bold uppercase text-studio-cyan">
+                                Word-Level Timing Adjustment
+                              </span>
+                              {seg.words.map((w, wIdx) => (
+                                <div
+                                  key={`${seg.id}-w-${wIdx}`}
+                                  className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]"
+                                >
+                                  <span className="min-w-[64px] truncate font-semibold text-white">
+                                    {w.word}
+                                  </span>
+                                  <div className="flex items-center gap-1 font-mono">
+                                    <input
+                                      type="number"
+                                      step={0.05}
+                                      value={w.start}
+                                      onChange={(e) =>
+                                        updateWordTiming(
+                                          seg.id,
+                                          wIdx,
+                                          'start',
+                                          parseFloat(e.target.value)
+                                        )
+                                      }
+                                      className="w-14 rounded border border-studio-border bg-studio-bg px-1 py-0.5 text-white"
+                                    />
+                                    <span className="text-studio-muted">–</span>
+                                    <input
+                                      type="number"
+                                      step={0.05}
+                                      value={w.end}
+                                      onChange={(e) =>
+                                        updateWordTiming(
+                                          seg.id,
+                                          wIdx,
+                                          'end',
+                                          parseFloat(e.target.value)
+                                        )
+                                      }
+                                      className="w-14 rounded border border-studio-border bg-studio-bg px-1 py-0.5 text-white"
+                                    />
+                                    <button
+                                      onClick={() => snapWordStartToPlayhead(seg.id, wIdx)}
+                                      title="Set word start to current video time"
+                                      className="rounded bg-studio-elevated px-1.5 py-0.5 font-sans text-[10px] font-bold text-studio-neon hover:bg-studio-border"
+                                    >
+                                      @Now
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )
                     })}
@@ -1112,10 +2707,10 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
               <div className="flex flex-1 flex-col space-y-3 p-4 text-xs">
                 <div>
                   <label className="mb-1 block text-[11px] font-bold uppercase text-studio-neon">
-                    Song Lyrics Sync (100% Exact Match)
+                    Song Lyrics Sync (Chorus & Multi-LRC Supported)
                   </label>
                   <p className="text-[11px] text-studio-muted">
-                    Paste Hindi, Gujarati, or English song lyrics. If <strong>English ABC</strong> is selected above, Hindi/Gujarati lyrics auto-convert into Hinglish/Gujlish!
+                    Paste Hindi, Gujarati, or English song lyrics or <code>.LRC</code> timestamps (including repeated chorus tags like <code>[00:10.00][01:02.00]</code>). Original lyrics are always preserved.
                   </p>
                 </div>
 
@@ -1123,7 +2718,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   rows={8}
                   value={rawLyrics}
                   onChange={(e) => setRawLyrics(e.target.value)}
-                  placeholder={`Paste lyrics here (one line per beat), e.g.\nMere nakhre chura leti hai...\n\nOR paste .LRC format:\n[00:02.10] Mere nakhre chura leti hai`}
+                  placeholder={`Paste plain lyrics (one line per beat), OR .LRC format:\n[00:02.10][00:45.20] Tum hi ho...\n[00:05.40] Ab tum hi ho...`}
                   className="w-full resize-none rounded-xl border border-studio-border bg-studio-bg p-3 text-xs leading-relaxed text-white outline-none focus:border-studio-neon"
                 />
 
@@ -1140,7 +2735,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-studio-cyan/50 bg-studio-cyan/10 px-3 py-2.5 text-xs font-bold text-studio-cyan transition hover:bg-studio-cyan/20"
                   >
                     <FileText className="h-3.5 w-3.5" />
-                    Auto-Import .LRC
+                    Import .LRC
                   </button>
                 </div>
 
