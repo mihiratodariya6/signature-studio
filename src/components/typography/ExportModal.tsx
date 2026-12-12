@@ -15,6 +15,7 @@ import type { MultiTrackAudioEngine } from '../../services/typography/audioServi
 import {
   detectExportCapabilities,
   exportAnimatedGif,
+  exportAudioMixMp3,
   exportAudioMixWav,
   exportPngFrame,
   exportSynchronizedVideo,
@@ -66,7 +67,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const dims = resolveExportDimensions(aspectRatio, resolution, customWidth, customHeight)
   const isImageFormat = format === 'png' || format === 'transparentPng'
-  const isAudioOnly = format === 'wav'
+  const isAudioOnly = format === 'wav' || format === 'mp3'
 
   const handleStartExport = async () => {
     setErrorMsg(null)
@@ -95,6 +96,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       } else if (format === 'wav') {
         msg = await exportAudioMixWav(project, audioEngineRef.current)
         setProgress(100)
+      } else if (format === 'mp3') {
+        msg = await exportAudioMixMp3(project, audioEngineRef.current, setProgress)
       } else if (format === 'gif') {
         msg = await exportAnimatedGif(
           project,
@@ -115,7 +118,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       }
       setSuccessMsg(msg)
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Export failed.')
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Export failed. If MP3 encoder failed to load offline, use WAV export.'
+      )
     } finally {
       setIsExporting(false)
     }
@@ -177,12 +184,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   },
                   { id: 'gif', label: 'Animated GIF', sub: 'Looping (≤8s)', Icon: Sparkles },
                   { id: 'wav', label: 'Audio (WAV)', sub: 'Lossless Mix', Icon: Music },
+                  { id: 'mp3', label: 'Audio (MP3)', sub: '192kbps FFmpeg', Icon: Music },
                 ] as Array<{ id: ExportFormat; label: string; sub: string; Icon: typeof Film }>
               ).map(({ id, label, sub, Icon }) => (
                 <button
                   key={id}
                   type="button"
-                  disabled={isExporting || (id === 'wav' && project.audioTracks.length === 0)}
+                  disabled={
+                    isExporting ||
+                    ((id === 'wav' || id === 'mp3') && project.audioTracks.length === 0)
+                  }
                   onClick={() => setFormat(id)}
                   className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition disabled:opacity-35 ${
                     format === id

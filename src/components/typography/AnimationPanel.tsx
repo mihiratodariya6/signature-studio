@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Diamond, Plus, Trash2 } from 'lucide-react'
 import type {
+  AnimationDirection,
   AnimationGranularity,
   ContinuousAnimationType,
   EasingName,
@@ -77,6 +78,10 @@ const KF_PROPS: Array<{ id: KeyframeProperty; label: string }> = [
   { id: 'color', label: 'Text Color' },
 ]
 
+function toHexColor(value: string, fallback: string): string {
+  return /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback
+}
+
 export const AnimationPanel: React.FC<AnimationPanelProps> = ({
   layer,
   currentTime,
@@ -116,12 +121,15 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
     onUpdateKeyframes([...layer.keyframes, nextKf])
   }
 
+  const hasKaraokeBg =
+    Boolean(anim.karaoke.activeWordBg) && anim.karaoke.activeWordBg !== 'transparent'
+
   return (
     <div className="space-y-4 text-xs">
       {/* Entrance / Exit / Continuous */}
       <div className="space-y-2.5 rounded-xl border border-slate-800 bg-[#0D131A] p-3">
         <span className="block text-[10px] font-bold uppercase tracking-wider text-cyan-300">
-          Motion Presets
+          Motion Presets &amp; Timing
         </span>
 
         <div className="grid grid-cols-1 gap-2">
@@ -148,7 +156,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
               <select
                 value={anim.exit}
                 onChange={(e) => onUpdateAnimation({ exit: e.target.value as ExitAnimationType })}
-                className="w-full rounded-lg border border-slate-800 bg-[#0A0F14] px-2 py-1.5 text-white outline-none focus:border-cyan-400"
+                className="w-full rounded-lg border border-slate-800 bg-[#0A0F14] px-2.5 py-1.5 text-white outline-none focus:border-cyan-400"
               >
                 {EXITS.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -164,7 +172,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
                 onChange={(e) =>
                   onUpdateAnimation({ continuous: e.target.value as ContinuousAnimationType })
                 }
-                className="w-full rounded-lg border border-slate-800 bg-[#0A0F14] px-2 py-1.5 text-white outline-none focus:border-cyan-400"
+                className="w-full rounded-lg border border-slate-800 bg-[#0A0F14] px-2.5 py-1.5 text-white outline-none focus:border-cyan-400"
               >
                 {CONTINUOUS.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -176,13 +184,12 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
           </div>
         </div>
 
-        {/* Duration / Delay / Continuous Speed */}
-        <div className="grid grid-cols-2 gap-2 pt-1">
+        {/* Duration / Delay / Exit Duration */}
+        <div className="grid grid-cols-3 gap-2 pt-1">
           <div>
-            <div className="flex justify-between text-[10px] text-slate-400">
-              <span>Enter Dur</span>
-              <span className="font-mono text-white">{anim.entranceDuration.toFixed(2)}s</span>
-            </div>
+            <span className="block text-[9px] text-slate-400">
+              Enter ({anim.entranceDuration.toFixed(2)}s)
+            </span>
             <input
               type="range"
               min={0.1}
@@ -190,14 +197,13 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
               step={0.05}
               value={anim.entranceDuration}
               onChange={(e) => onUpdateAnimation({ entranceDuration: parseFloat(e.target.value) })}
-              className="w-full accent-cyan-400"
+              className="mt-1 w-full accent-cyan-400"
             />
           </div>
           <div>
-            <div className="flex justify-between text-[10px] text-slate-400">
-              <span>Delay</span>
-              <span className="font-mono text-white">{anim.entranceDelay.toFixed(2)}s</span>
-            </div>
+            <span className="block text-[9px] text-slate-400">
+              Delay ({anim.entranceDelay.toFixed(2)}s)
+            </span>
             <input
               type="range"
               min={0}
@@ -205,8 +211,117 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
               step={0.05}
               value={anim.entranceDelay}
               onChange={(e) => onUpdateAnimation({ entranceDelay: parseFloat(e.target.value) })}
-              className="w-full accent-cyan-400"
+              className="mt-1 w-full accent-cyan-400"
             />
+          </div>
+          <div>
+            <span className="block text-[9px] text-slate-400">
+              Exit ({anim.exitDuration.toFixed(2)}s)
+            </span>
+            <input
+              type="range"
+              min={0.1}
+              max={2.5}
+              step={0.05}
+              value={anim.exitDuration}
+              onChange={(e) => onUpdateAnimation({ exitDuration: parseFloat(e.target.value) })}
+              className="mt-1 w-full accent-cyan-400"
+            />
+          </div>
+        </div>
+
+        {/* Continuous Speed & Intensity */}
+        {anim.continuous !== 'none' && (
+          <div className="grid grid-cols-2 gap-2 border-t border-slate-800/80 pt-2">
+            <div>
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Loop Speed</span>
+                <span className="font-mono text-white">{anim.continuousSpeed.toFixed(1)}x</span>
+              </div>
+              <input
+                type="range"
+                min={0.2}
+                max={3}
+                step={0.1}
+                value={anim.continuousSpeed}
+                onChange={(e) =>
+                  onUpdateAnimation({ continuousSpeed: parseFloat(e.target.value) })
+                }
+                className="w-full accent-violet-400"
+              />
+            </div>
+            <div>
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Intensity</span>
+                <span className="font-mono text-white">
+                  {Math.round(anim.continuousIntensity * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.1}
+                max={1.5}
+                step={0.05}
+                value={anim.continuousIntensity}
+                onChange={(e) =>
+                  onUpdateAnimation({ continuousIntensity: parseFloat(e.target.value) })
+                }
+                className="w-full accent-violet-400"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Direction, Loop & Repeat Count */}
+        <div className="space-y-2 border-t border-slate-800/80 pt-2">
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'normal', label: 'Normal' },
+                { id: 'reverse', label: 'Reverse' },
+                { id: 'alternate', label: 'Alternate' },
+              ] as Array<{ id: AnimationDirection; label: string }>
+            ).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => onUpdateAnimation({ direction: d.id })}
+                className={`rounded-md border py-1 text-[10px] font-semibold ${
+                  anim.direction === d.id
+                    ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200'
+                    : 'border-slate-800 bg-[#0A0F14] text-slate-400 hover:text-white'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-200">
+              <input
+                type="checkbox"
+                checked={anim.loop}
+                onChange={(e) => onUpdateAnimation({ loop: e.target.checked })}
+                className="accent-cyan-400"
+              />
+              <span>Loop Animation</span>
+            </label>
+            {anim.loop && (
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                <span>Repeats (0=∞)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={anim.repeatCount}
+                  onChange={(e) =>
+                    onUpdateAnimation({ repeatCount: Math.max(0, parseInt(e.target.value, 10) || 0) })
+                  }
+                  className="w-12 rounded border border-slate-800 bg-[#0A0F14] px-1.5 py-0.5 font-mono text-white"
+                />
+              </label>
+            )}
           </div>
         </div>
       </div>
@@ -245,10 +360,34 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
             ))}
           </div>
 
+          {/* Stagger Order */}
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'forward', label: 'Order: Start→End' },
+                { id: 'reverse', label: 'End→Start' },
+                { id: 'center', label: 'From Center' },
+              ] as Array<{ id: LayerAnimationConfig['staggerOrder']; label: string }>
+            ).map((ord) => (
+              <button
+                key={ord.id}
+                type="button"
+                onClick={() => onUpdateAnimation({ staggerOrder: ord.id })}
+                className={`rounded border py-1 text-[9px] font-semibold ${
+                  anim.staggerOrder === ord.id
+                    ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200'
+                    : 'border-slate-800 bg-[#0A0F14] text-slate-400 hover:text-white'
+                }`}
+              >
+                {ord.label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <div>
               <span className="block text-[10px] text-slate-400">
-                Word Stagger ({anim.wordStaggerDelay.toFixed(2)}s)
+                Word Delay ({anim.wordStaggerDelay.toFixed(2)}s)
               </span>
               <input
                 type="range"
@@ -262,7 +401,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
             </div>
             <div>
               <span className="block text-[10px] text-slate-400">
-                Letter Stagger ({anim.letterStaggerDelay.toFixed(3)}s)
+                Letter Delay ({anim.letterStaggerDelay.toFixed(3)}s)
               </span>
               <input
                 type="range"
@@ -274,6 +413,38 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
                   onUpdateAnimation({ letterStaggerDelay: parseFloat(e.target.value) })
                 }
                 className="w-full accent-emerald-400"
+              />
+            </div>
+            <div>
+              <span className="block text-[10px] text-slate-400">
+                Track In ({anim.animateLetterSpacing}px)
+              </span>
+              <input
+                type="range"
+                min={-12}
+                max={32}
+                step={1}
+                value={anim.animateLetterSpacing}
+                onChange={(e) =>
+                  onUpdateAnimation({ animateLetterSpacing: parseInt(e.target.value, 10) })
+                }
+                className="w-full accent-cyan-400"
+              />
+            </div>
+            <div>
+              <span className="block text-[10px] text-slate-400">
+                Word Expand ({anim.animateWordSpacing}px)
+              </span>
+              <input
+                type="range"
+                min={-8}
+                max={32}
+                step={1}
+                value={anim.animateWordSpacing}
+                onChange={(e) =>
+                  onUpdateAnimation({ animateWordSpacing: parseInt(e.target.value, 10) })
+                }
+                className="w-full accent-cyan-400"
               />
             </div>
           </div>
@@ -300,7 +471,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
                   <span className="text-[10px] text-slate-400">Word Color</span>
                   <input
                     type="color"
-                    value={anim.karaoke.activeWordColor}
+                    value={toHexColor(anim.karaoke.activeWordColor, '#22FF88')}
                     onChange={(e) =>
                       onUpdateAnimation({
                         karaoke: { ...anim.karaoke, activeWordColor: e.target.value },
@@ -309,6 +480,38 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
                     className="h-5 w-7 cursor-pointer rounded bg-transparent"
                   />
                 </label>
+
+                <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0A0F14] px-2 py-1">
+                  <label className="flex cursor-pointer items-center gap-1 text-[10px] text-slate-400">
+                    <input
+                      type="checkbox"
+                      checked={hasKaraokeBg}
+                      onChange={(e) =>
+                        onUpdateAnimation({
+                          karaoke: {
+                            ...anim.karaoke,
+                            activeWordBg: e.target.checked ? '#00E5FF' : 'transparent',
+                          },
+                        })
+                      }
+                      className="accent-cyan-400"
+                    />
+                    <span>BG Pill</span>
+                  </label>
+                  {hasKaraokeBg && (
+                    <input
+                      type="color"
+                      value={toHexColor(anim.karaoke.activeWordBg, '#00E5FF')}
+                      onChange={(e) =>
+                        onUpdateAnimation({
+                          karaoke: { ...anim.karaoke, activeWordBg: e.target.value },
+                        })
+                      }
+                      className="h-5 w-7 cursor-pointer rounded bg-transparent"
+                    />
+                  )}
+                </div>
+
                 <div>
                   <span className="block text-[10px] text-slate-400">
                     Pop Scale ({anim.karaoke.activeWordScale.toFixed(2)}x)
@@ -330,6 +533,29 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
                     className="w-full accent-emerald-400"
                   />
                 </div>
+
+                <div>
+                  <span className="block text-[10px] text-slate-400">
+                    Word Glow ({anim.karaoke.activeWordGlow}px)
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={32}
+                    step={1}
+                    value={anim.karaoke.activeWordGlow}
+                    onChange={(e) =>
+                      onUpdateAnimation({
+                        karaoke: {
+                          ...anim.karaoke,
+                          activeWordGlow: parseInt(e.target.value, 10),
+                        },
+                      })
+                    }
+                    className="w-full accent-emerald-400"
+                  />
+                </div>
+
                 <label className="col-span-2 flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
                   <input
                     type="checkbox"
@@ -450,7 +676,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
                 {kf.property === 'color' ? (
                   <input
                     type="color"
-                    value={String(kf.value)}
+                    value={toHexColor(String(kf.value), '#00E5FF')}
                     onChange={(e) =>
                       onUpdateKeyframes(
                         layer.keyframes.map((k) =>

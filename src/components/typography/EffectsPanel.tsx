@@ -164,27 +164,63 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             </div>
 
             {/* Drop Shadow */}
-            <div className="flex items-center justify-between gap-2">
-              <label className="flex cursor-pointer items-center gap-2 text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={fx.dropShadowEnabled}
-                  onChange={(e) => onUpdateTextEffects({ dropShadowEnabled: e.target.checked })}
-                  className="accent-cyan-400"
-                />
-                <span>Drop Shadow</span>
-              </label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={fx.dropShadowEnabled}
+                    onChange={(e) => onUpdateTextEffects({ dropShadowEnabled: e.target.checked })}
+                    className="accent-cyan-400"
+                  />
+                  <span>Drop Shadow</span>
+                </label>
+                {fx.dropShadowEnabled && (
+                  <input
+                    type="range"
+                    min={0}
+                    max={40}
+                    value={fx.dropShadowBlur}
+                    onChange={(e) =>
+                      onUpdateTextEffects({ dropShadowBlur: parseInt(e.target.value, 10) })
+                    }
+                    className="w-24 accent-cyan-400"
+                  />
+                )}
+              </div>
               {fx.dropShadowEnabled && (
-                <input
-                  type="range"
-                  min={0}
-                  max={40}
-                  value={fx.dropShadowBlur}
-                  onChange={(e) =>
-                    onUpdateTextEffects({ dropShadowBlur: parseInt(e.target.value, 10) })
-                  }
-                  className="w-24 accent-cyan-400"
-                />
+                <div className="grid grid-cols-2 gap-2 pl-5">
+                  <div>
+                    <span className="block text-[9px] text-slate-400">
+                      Offset X ({fx.dropShadowOffsetX}px)
+                    </span>
+                    <input
+                      type="range"
+                      min={-24}
+                      max={24}
+                      value={fx.dropShadowOffsetX}
+                      onChange={(e) =>
+                        onUpdateTextEffects({ dropShadowOffsetX: parseInt(e.target.value, 10) })
+                      }
+                      className="w-full accent-cyan-400"
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-slate-400">
+                      Offset Y ({fx.dropShadowOffsetY}px)
+                    </span>
+                    <input
+                      type="range"
+                      min={-24}
+                      max={24}
+                      value={fx.dropShadowOffsetY}
+                      onChange={(e) =>
+                        onUpdateTextEffects({ dropShadowOffsetY: parseInt(e.target.value, 10) })
+                      }
+                      className="w-full accent-cyan-400"
+                    />
+                  </div>
+                </div>
               )}
             </div>
 
@@ -373,6 +409,87 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               </label>
             </div>
 
+            {(fx.bevelEnabled || fx.embossEnabled) && (
+              <div>
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>Bevel / Emboss Depth</span>
+                  <span className="font-mono text-white">
+                    {(fx.embossEnabled ? fx.embossDepth : fx.bevelStrength).toFixed(1)}px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={6}
+                  step={0.5}
+                  value={fx.embossEnabled ? fx.embossDepth : fx.bevelStrength}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value)
+                    onUpdateTextEffects({ embossDepth: v, bevelStrength: v })
+                  }}
+                  className="w-full accent-cyan-400"
+                />
+              </div>
+            )}
+
+            {fx.glitchEnabled && (
+              <div>
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>Glitch Split Intensity</span>
+                  <span className="font-mono text-white">
+                    {Math.round(fx.glitchIntensity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1.5}
+                  step={0.05}
+                  value={fx.glitchIntensity}
+                  onChange={(e) =>
+                    onUpdateTextEffects({ glitchIntensity: parseFloat(e.target.value) })
+                  }
+                  className="w-full accent-violet-400"
+                />
+              </div>
+            )}
+
+            {fx.distortionEnabled && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <span className="block text-[9px] text-slate-400">
+                    Wave Height ({fx.distortionAmplitude}px)
+                  </span>
+                  <input
+                    type="range"
+                    min={2}
+                    max={28}
+                    value={fx.distortionAmplitude}
+                    onChange={(e) =>
+                      onUpdateTextEffects({ distortionAmplitude: parseInt(e.target.value, 10) })
+                    }
+                    className="w-full accent-violet-400"
+                  />
+                </div>
+                <div>
+                  <span className="block text-[9px] text-slate-400">
+                    Wave Speed ({fx.distortionFrequency.toFixed(1)})
+                  </span>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={6}
+                    step={0.25}
+                    value={fx.distortionFrequency}
+                    onChange={(e) =>
+                      onUpdateTextEffects({ distortionFrequency: parseFloat(e.target.value) })
+                    }
+                    className="w-full accent-violet-400"
+                  />
+                </div>
+              </div>
+            )}
+
             <div>
               <div className="flex justify-between text-[10px] text-slate-400">
                 <span>Layer Blur</span>
@@ -445,12 +562,25 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <span>Light Leaks</span>
             </label>
             {sceneVfx.lightLeaksEnabled && (
-              <input
-                type="color"
-                value={sceneVfx.lightLeaksColor}
-                onChange={(e) => onUpdateSceneVfx({ lightLeaksColor: e.target.value })}
-                className="h-5 w-7 cursor-pointer rounded bg-transparent"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={sceneVfx.lightLeaksIntensity}
+                  onChange={(e) =>
+                    onUpdateSceneVfx({ lightLeaksIntensity: parseFloat(e.target.value) })
+                  }
+                  className="w-16 accent-violet-400"
+                />
+                <input
+                  type="color"
+                  value={sceneVfx.lightLeaksColor}
+                  onChange={(e) => onUpdateSceneVfx({ lightLeaksColor: e.target.value })}
+                  className="h-5 w-7 cursor-pointer rounded bg-transparent"
+                />
+              </div>
             )}
           </div>
 
@@ -483,6 +613,31 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             <label className="flex cursor-pointer items-center gap-2 text-slate-200">
               <input
                 type="checkbox"
+                checked={sceneVfx.noiseEnabled}
+                onChange={(e) => onUpdateSceneVfx({ noiseEnabled: e.target.checked })}
+                className="accent-cyan-400"
+              />
+              <span>Static Noise</span>
+            </label>
+            {sceneVfx.noiseEnabled && (
+              <input
+                type="range"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={sceneVfx.noiseIntensity}
+                onChange={(e) =>
+                  onUpdateSceneVfx({ noiseIntensity: parseFloat(e.target.value) })
+                }
+                className="w-20 accent-cyan-400"
+              />
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+              <input
+                type="checkbox"
                 checked={sceneVfx.vignetteEnabled}
                 onChange={(e) => onUpdateSceneVfx({ vignetteEnabled: e.target.checked })}
                 className="accent-cyan-400"
@@ -501,6 +656,53 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 }
                 className="w-20 accent-cyan-400"
               />
+            )}
+          </div>
+
+          <div className="space-y-1.5 border-t border-slate-800/80 pt-2">
+            <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+              <input
+                type="checkbox"
+                checked={sceneVfx.gradientOverlayEnabled}
+                onChange={(e) => onUpdateSceneVfx({ gradientOverlayEnabled: e.target.checked })}
+                className="accent-cyan-400"
+              />
+              <span>Gradient Color Overlay</span>
+            </label>
+            {sceneVfx.gradientOverlayEnabled && (
+              <div className="flex items-center gap-2 pl-5">
+                <input
+                  type="color"
+                  value={sceneVfx.gradientOverlayColors[0]}
+                  onChange={(e) =>
+                    onUpdateSceneVfx({
+                      gradientOverlayColors: [e.target.value, sceneVfx.gradientOverlayColors[1]],
+                    })
+                  }
+                  className="h-5 w-7 cursor-pointer rounded bg-transparent"
+                />
+                <input
+                  type="color"
+                  value={sceneVfx.gradientOverlayColors[1]}
+                  onChange={(e) =>
+                    onUpdateSceneVfx({
+                      gradientOverlayColors: [sceneVfx.gradientOverlayColors[0], e.target.value],
+                    })
+                  }
+                  className="h-5 w-7 cursor-pointer rounded bg-transparent"
+                />
+                <input
+                  type="range"
+                  min={0.05}
+                  max={0.75}
+                  step={0.05}
+                  value={sceneVfx.gradientOverlayOpacity}
+                  onChange={(e) =>
+                    onUpdateSceneVfx({ gradientOverlayOpacity: parseFloat(e.target.value) })
+                  }
+                  className="flex-1 accent-cyan-400"
+                />
+              </div>
             )}
           </div>
         </div>

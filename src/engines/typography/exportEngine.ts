@@ -5,7 +5,7 @@ import {
 } from '../../services/typography/audioService'
 import { renderTypographyScene } from './canvasRenderer'
 
-export type ExportFormat = 'video' | 'png' | 'transparentPng' | 'gif' | 'wav'
+export type ExportFormat = 'video' | 'png' | 'transparentPng' | 'gif' | 'wav' | 'mp3'
 export type ExportResolution = '720p' | '1080p' | '4k'
 export type ExportQuality = 'standard' | 'high' | 'ultra'
 
@@ -511,4 +511,72 @@ export async function exportAnimatedGif(
   onProgress(100)
 
   return `Exported ${w}×${h} Animated GIF (${cappedDuration.toFixed(1)}s @ ${gifFps}fps · ${filename}).`
+}
+
+// ---------------------------------------------------------------------------
+// On-Demand MP3 Encoder via @ffmpeg/ffmpeg (Lazy loaded only when requested)
+// ---------------------------------------------------------------------------
+
+type FfmpegInstance = import('@ffmpeg/ffmpeg').FFmpeg
+let cachedFfmpeg: FfmpegInstance | null = null
+
+export async function exportAudioMixMp3(
+  project: TypographyProject,
+  audioEngine: MultiTrackAudioEngine,
+  onProgress: (pct: number) => void
+): Promise<string> {
+  if (!project.audioTracks.length) {
+    throw new Error('No audio tracks in this project to export.')
+  }
+
+  onProgress(10)
+  const mixed = await audioEngine.mixTracksToAudioBuffer(project.audioTracks, project.duration)
+  if (!mixed) {
+    throw new Error('All audio tracks are muted or empty.')
+  }
+
+  const wavBlob = encodeAudioBufferToWavBlob(mixed)
+  onProgress(28)
+
+  const [{ FFmpeg }, { toBlobURL }] = await Promise.all([
+    import('@ffmpeg/ffmpeg'),
+    import('@ffmpeg/util'),
+  ])
+
+  if (!cachedFfmpeg) {
+    const instance = new FFmpeg()
+    const baseUrl = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm'
+    await instance.load({
+      coreURL: await toBlobURL(`${baseUrl}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(`${baseUrl}/ffmpeg-core.wasm`, 'application/wasm'),
+    })
+    cachedFfmpeg = instance
+  }
+
+  onProgress(55)
+  const wavBytes = new Uint8Array(await wavBlob.arrayBuffer())
+  const inputName = 'mix_in.wav'
+  const outputName = 'mix_out.mp3'
+
+  try {
+    await cachedFfmpeg.writeFile(inputName, wavBytes)
+    await cachedFfmpeg.exec(['-i', inputName, '-b:a', '192k', outputName])
+    onProgress(88)
+
+    const rawOut = await cachedFfmpeg.readFile(outputName)
+    if (typeof rawOut === 'string') {
+      throw new Error('Unexpected MP3 encoder output.')
+    }
+
+    const safeBytes = new Uint8Array(new ArrayBuffer(rawOut.byteLength))
+    safeBytes.set(rawOut)
+    const mp3Blob = new Blob([safeBytes], { type: 'audio/mpeg' })
+    const filename = `${slugifyName(project.name)}-signaturestudio.mp3`
+    triggerBlobDownload(mp3Blob, filename)
+    onProgress(100)
+    return `Exported 192kbps MP3 audio (${filename}).`
+  } finally {
+    await cachedFfmpeg.deleteFile(inputName).catch(() => {})
+    await cachedFfmpeg.deleteFile(outputName).catch(() => {})
+  }
 }

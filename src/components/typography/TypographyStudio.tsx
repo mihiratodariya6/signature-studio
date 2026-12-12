@@ -53,6 +53,10 @@ import {
   estimateWordTimestamps,
 } from '../../services/typography/alignmentService'
 import { saveProjectToDb } from '../../services/typography/projectService'
+import {
+  instantiateSceneTemplate,
+  type SceneTemplate,
+} from '../../services/typography/sceneTemplateService'
 import type { MediaElementLookup } from '../../engines/typography/exportEngine'
 import type { FontCategory } from '../../types/captions'
 import { TypographyToolbar } from './TypographyToolbar'
@@ -861,6 +865,25 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
     })
   }
 
+  const handleApplySceneTemplate = (template: SceneTemplate) => {
+    for (const layer of template.layers) {
+      if (layer.kind === 'text') {
+        void ensureFontLoaded(layer.fontFamily, layer.fontWeight, layer.italic)
+      }
+    }
+    const built = instantiateSceneTemplate(template)
+    commitProject((prev) => ({
+      ...prev,
+      duration: Math.max(prev.duration, built.duration),
+      background: built.background,
+      visualEffects: built.visualEffects,
+      layers: built.layers,
+    }))
+    const firstText = built.layers.find((l) => l.kind === 'text') ?? built.layers[0]
+    setSelectedLayerId(firstText?.id ?? null)
+    currentTimeRef.current = 0
+  }
+
   const LEFT_NAV: Array<{ id: LeftTab; label: string; Icon: typeof Type }> = [
     { id: 'text', label: 'Text', Icon: Type },
     { id: 'fonts', label: 'Fonts', Icon: Sliders },
@@ -1046,6 +1069,7 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
                   selectedTextLayer={selectedTextLayer}
                   currentBackground={project.background}
                   onApplyPreset={handleApplyPreset}
+                  onApplySceneTemplate={handleApplySceneTemplate}
                 />
               )}
 
