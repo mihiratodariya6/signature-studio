@@ -22,6 +22,7 @@ import {
 import { VideoWorkspace, type LocalMediaInfo } from './components/VideoWorkspace'
 import { AutoCaptionStudio } from './components/AutoCaptionStudio'
 import { KineticTypographyStudio } from './components/KineticTypographyStudio'
+import { SignatureVoiceStudio } from './components/voiceStudio/SignatureVoiceStudio'
 import { ScriptToVideoStudio } from './components/ScriptToVideoStudio'
 import { SeoAndLegalHub } from './components/SeoAndLegalHub'
 import { LegalPagesView, type InfoPageId } from './components/LegalPagesView'
@@ -31,12 +32,13 @@ import { clearStudioDraft, loadDraftMedia } from './utils/draftStorage'
 // Paste your Android APK / Play Store / GitHub Release download URL here whenever ready:
 const APP_DOWNLOAD_URL = ''
 
-type AppView = 'dashboard' | 'captions' | 'kinetic' | 'script' | InfoPageId
+type AppView = 'dashboard' | 'captions' | 'kinetic' | 'script' | 'tts' | InfoPageId
 
 const PAGE_TITLES: Record<AppView, string> = {
   dashboard: 'Signature Studio — Free AI Auto Captions, Lyrics & Online Video Editor',
   kinetic: 'Kinetic Typography Studio — Signature Studio',
   script: 'Script to Video Studio — Signature Studio',
+  tts: 'Signature Voice Studio — Signature Studio',
   captions: 'Auto Caption & Lyrics Studio — Signature Studio',
   guides: 'Creator Guides & Tutorials — Signature Studio',
   about: 'About Us — Signature Studio',
@@ -56,6 +58,9 @@ function getViewFromPathname(pathname: string): AppView {
       return 'kinetic'
     case '/script':
       return 'script'
+    case '/tts':
+    case '/voice':
+      return 'tts'
     case '/guides':
       return 'guides'
     case '/about':
@@ -117,11 +122,12 @@ const STUDIO_TOOLS: ToolItem[] = [
   },
   {
     id: 'tts',
-    name: 'Text to Voice',
-    desc: 'Free AI voiceovers for Hindi, Gujarati & English scripts',
+    name: 'Signature Voice Studio',
+    desc: 'Multilingual AI Text-to-Speech for Gujarati, Hindi & English scripts',
     icon: Mic,
-    phase: 'Phase 3',
-    statusText: 'Open-source TTS engine with speed & pitch controls.',
+    phase: 'Live · Phase 3',
+    featured: true,
+    statusText: 'Modular multilingual TTS platform with verified voices, preview & downloads.',
   },
   {
     id: 'viral',
@@ -280,6 +286,10 @@ export default function App() {
       navigateTo('script')
       return
     }
+    if (tool.id === 'tts') {
+      navigateTo('tts')
+      return
+    }
     setSelectedTool(tool)
   }
 
@@ -298,7 +308,12 @@ export default function App() {
     setShowAppModal(true)
   }
 
-  const isInfoPage = view !== 'dashboard' && view !== 'captions' && view !== 'kinetic' && view !== 'script'
+  const isInfoPage =
+    view !== 'dashboard' &&
+    view !== 'captions' &&
+    view !== 'kinetic' &&
+    view !== 'script' &&
+    view !== 'tts'
 
   return (
     <div className="min-h-screen bg-studio-bg pb-24 text-white lg:pb-12">
@@ -368,15 +383,16 @@ export default function App() {
         />
       ) : view === 'kinetic' ? (
         <KineticTypographyStudio onBack={() => navigateTo('dashboard')} />
-        ) : view === 'script' ? (
+      ) : view === 'script' ? (
         <ScriptToVideoStudio onBack={() => navigateTo('dashboard')} />
+      ) : view === 'tts' ? (
+        <SignatureVoiceStudio onBack={() => navigateTo('dashboard')} />
       ) : isInfoPage ? (
         <LegalPagesView
           page={view}
           onBack={() => navigateTo('dashboard')}
           onNavigate={(nextPage) => navigateTo(nextPage)}
           onLaunchCaptions={() => navigateTo('captions')}
-          
         />
       ) : (
         <main className="mx-auto max-w-7xl space-y-6 px-4 pt-5 sm:px-6">
