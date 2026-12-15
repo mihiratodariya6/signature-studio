@@ -1,8 +1,58 @@
 {
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/guides",
+      "destination": "/guides.html"
+    },
+    {
+      "source": "/about",
+      "destination": "/about.html"
+    },
+    {
+      "source": "/privacy-policy",
+      "destination": "/privacy-policy.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/disclaimer",
+      "destination": "/disclaimer.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/contact.html"
+    },
+    {
+      "source": "/captions",
+      "destination": "/captions.html"
+    },
+    {
+      "source": "/kinetic",
+      "destination": "/kinetic.html"
+    },
+    {
+      "source": "/script",
+      "destination": "/script.html"
+    },
+    {
+      "source": "/tts",
+      "destination": "/tts.html"
+    },
+    {
+      "source": "/vocal-separation",
+      "destination": "/vocal-separation.html"
+    },
+    {
+      "source": "/background-change",
+      "destination": "/background-change.html"
+    },
+    {
+      "source": "/((?!api/|assets/|robots\\.txt|sitemap\\.xml|llms\\.txt|manifest\\.json|logo\\.png|favicon).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "cleanUrls": true,
+  "trailingSlash": false
 }
