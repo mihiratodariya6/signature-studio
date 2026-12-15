@@ -143,6 +143,7 @@ export const VocalSeparationStudio: React.FC<VocalSeparationStudioProps> = ({ on
             {selectedFile
               ? `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB · Ready for Demucs separation`
               : 'MP3, WAV, M4A, OGG, or MP4 clip — vocals and instrumental will be split into 2 tracks.'}
+              
           </p>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
