@@ -1,47 +1,24 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
-    <!-- Dynamic Google Fonts CDN Preconnect & Loader -->
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<script>
-  window.__loadGoogleFont = function (family, weights) {
-    if (!family) return;
-    var clean = String(family).split(',')[0].replace(/["']/g, '').trim();
-    if (!clean || document.querySelector('link[data-signature-gfont="' + clean + '"]')) return;
-    var link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href =
-      'https://fonts.googleapis.com/css2?family=' +
-      encodeURIComponent(clean).replace(/%20/g, '+') +
-      ':wght@' +
-      (weights || '400;600;700;800') +
-      '&display=swap';
-    link.setAttribute('data-signature-gfont', clean);
-    document.head.appendChild(link);
-  };
-</script>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#080D10" />
-
-    <!-- Primary SEO Meta Tags -->
     <title>Signature Studio — Free AI Auto Captions, Lyrics & Online Video Editor</title>
     <meta
-      name="title"
-      content="Signature Studio — Free AI Auto Captions, Lyrics & Online Video Editor"
-    />
-    <meta
       name="description"
-      content="Free AI Auto Caption generator and online video editing suite for Instagram Reels, YouTube Shorts & lyric videos. Create Gujarati, Hindi, Hinglish & English word-by-word animated captions with 108+ templates, 34 fonts, SRT export & 1080p video export — ₹0 free."
+      content="Free browser-based AI Auto Captions, Kinetic Typography, Vocal & Instrumental Splitter, Video Background Changer, Script to Video & Voice Studio for Gujarati, Hindi, Hinglish, and English creators. 1,388+ templates, 210+ Google Fonts, 1080p export & zero video storage."
     />
     <meta
       name="keywords"
-      content="auto caption generator free, free video editing website, Hindi auto captions, Gujarati auto captions, Hinglish subtitle generator, Instagram Reels captions app, YouTube Shorts captions free, lyrics video maker online, kinetic typography generator, free AI video editor India, SRT subtitle generator, AutoCap free alternative, Signature Studio"
+      content="auto caption generator free, free video editing website, Hindi auto captions, Gujarati auto captions, Hinglish subtitle generator, Instagram Reels captions app, YouTube Shorts captions free, lyrics video maker online, kinetic typography generator, free vocal remover online, video background changer free, SRT subtitle generator, Signature Studio"
     />
     <meta name="author" content="Signature Studio" />
-    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
-    <link rel="canonical" href="https://signaturestudio.in/" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <link rel="canonical" href="https://signature-studio-plum-nine.vercel.app/" />
 
     <!-- Icons & PWA Manifest -->
     <link rel="icon" type="image/png" href="/logo.png" />
@@ -50,7 +27,7 @@
 
     <!-- Open Graph / WhatsApp / Facebook / LinkedIn Preview -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://signaturestudio.in/" />
+    <meta property="og:url" content="https://signature-studio-plum-nine.vercel.app/" />
     <meta property="og:site_name" content="Signature Studio" />
     <meta
       property="og:title"
@@ -58,25 +35,31 @@
     />
     <meta
       property="og:description"
-      content="Generate Gujarati, Hindi, Hinglish & English word-by-word animated captions in 3 seconds. 108+ pro templates, 34 fonts, Lyrics Sync, SRT & HD Video Export — 100% Free."
+      content="Generate Gujarati, Hindi, Hinglish & English word-by-word animated captions, split vocals & instrumentals, and change video backgrounds in browser. 1,388+ templates & 210+ fonts — 100% Free."
     />
-    <meta property="og:image" content="https://signaturestudio.in/logo.png" />
+    <meta
+      property="og:image"
+      content="https://signature-studio-plum-nine.vercel.app/logo.png"
+    />
     <meta property="og:locale" content="en_IN" />
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:url" content="https://signaturestudio.in/" />
+    <meta name="twitter:url" content="https://signature-studio-plum-nine.vercel.app/" />
     <meta
       name="twitter:title"
       content="Signature Studio — Free AI Auto Captions & Online Video Editor"
     />
     <meta
       name="twitter:description"
-      content="Free AI Auto Captions for Reels, Shorts & Lyric Videos in Gujarati, Hindi, Hinglish & English. 108+ templates, 34 fonts, zero storage."
+      content="Free AI Auto Captions, Vocal Splitter, Background Changer & Kinetic Typography for Gujarati, Hindi, Hinglish & English creators. 1,388+ templates, zero storage."
     />
-    <meta name="twitter:image" content="https://signaturestudio.in/logo.png" />
+    <meta
+      name="twitter:image"
+      content="https://signature-studio-plum-nine.vercel.app/logo.png"
+    />
 
-    <!-- Google AdSense Verification Slot (Uncomment & paste your Publisher ID after applying) -->
+    <!-- Google AdSense Verification Slot (Uncomment & paste your Publisher ID after linking custom domain) -->
     <!-- <meta name="google-adsense-account" content="ca-pub-XXXXXXXXXXXXXXXX" /> -->
     <!-- <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX" crossorigin="anonymous"></script> -->
 
@@ -89,8 +72,8 @@
             "@type": "WebApplication",
             "name": "Signature Studio",
             "alternateName": "Signature Studio AI Video & Caption Creator",
-            "url": "https://signaturestudio.in/",
-            "logo": "https://signaturestudio.in/logo.png",
+            "url": "https://signature-studio-plum-nine.vercel.app/",
+            "logo": "https://signature-studio-plum-nine.vercel.app/logo.png",
             "applicationCategory": "MultimediaApplication",
             "operatingSystem": "Web, Android, iOS, Windows, macOS",
             "inLanguage": ["en", "hi", "gu"],
@@ -100,22 +83,24 @@
               "price": "0",
               "priceCurrency": "INR"
             },
-            "description": "Free browser-based AI Auto Caption, Lyric Video, Kinetic Typography, Text to Voice, Background Remover, Audio Editor and Online Video Editing suite built for Indian and global creators.",
+            "description": "Free browser-based AI Auto Caption, Lyric Video, Kinetic Typography, Script to Video, Multilingual Voice Studio, Vocal & Instrumental Splitter, and AI Video Background Changer built for Indian and global creators.",
             "featureList": [
               "AI Auto Captions in Gujarati, Hindi, Hinglish, Gujlish & English",
-              "108+ Viral Reels, Mixed-Font & Plain Lyric Templates",
-              "34 English, Stylish, Gujarati & Hindi Fonts",
-              "Word-by-Word Beat Sync, .LRC & .SRT Import/Export",
-              "1080p, 720p & 480p Video Export directly in browser",
-              "Privacy-first processing with zero permanent video storage",
-              "Free Personal Cloud AI Key (BYOK) & Offline Fallback"
+              "1,388+ Viral Reels, Mixed-Font, Flagship & Procedural Caption Templates",
+              "210+ Google Fonts including Gujarati, Hindi, Script & Display Styles",
+              "Browser-Native Vocal & Instrumental Audio Splitter",
+              "Local MediaPipe AI Video Background Changer (Color, Gradient, Blur & Image)",
+              "Kinetic Typography, Script to Video & Multilingual Voice Studio",
+              "Word-by-Word Beat Sync, .LRC & .SRT Import/Export & 1080p MP4 Export",
+              "Privacy-first processing with zero permanent video storage"
             ]
           },
           {
             "@type": "Organization",
             "name": "Signature Studio",
-            "url": "https://signaturestudio.in/",
-            "logo": "https://signaturestudio.in/logo.png",
+            "url": "https://signature-studio-plum-nine.vercel.app/",
+            "logo": "https://signature-studio-plum-nine.vercel.app/logo.png",
+            "email": "signaturestudio7006@gmail.com",
             "slogan": "Create. Caption. Inspire."
           },
           {
@@ -126,7 +111,7 @@
                 "name": "Is Signature Studio free to use for Auto Captions and video editing?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Signature Studio provides free AI Auto Captions, 108+ templates, 34 fonts, SRT export, and HD video export directly in your browser without mandatory paid subscriptions."
+                  "text": "Yes. Signature Studio provides free AI Auto Captions, 1,388+ templates, 210+ Google Fonts, Vocal & Instrumental Splitter, Video Background Changer, SRT export, and HD video export directly in your browser with no watermark."
                 }
               },
               {
@@ -139,18 +124,18 @@
               },
               {
                 "@type": "Question",
-                "name": "Does Signature Studio store my uploaded videos on a server?",
+                "name": "How does the Vocal & Audio Splitter work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. Your video file stays in temporary browser memory and local draft storage until you export. Only a lightweight temporary audio clip is sent for Cloud AI transcription and is never permanently stored."
+                  "text": "Signature Studio separates vocals and instrumental music directly inside your browser using Web Audio API processing, so your audio stays private and downloads as clean WAV tracks."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Can I use Signature Studio on my Android or iPhone without downloading heavy software?",
+                "name": "Does Signature Studio store my uploaded videos on a server?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Signature Studio uses Fast Cloud AI so phones do not lag or run out of RAM, and you can export captioned videos in 1080p, 720p, or 480p straight from your mobile browser."
+                  "text": "No. Your video file stays in temporary browser memory and local draft storage until you export. Background removal and vocal splitting run locally in your browser, and only a lightweight temporary audio stream is sent for Cloud AI transcription without permanent storage."
                 }
               }
             ]
@@ -171,6 +156,21 @@
       href="https://fonts.googleapis.com/css2?family=Anek+Gujarati:wght@600;700;800&family=Baloo+Bhai+2:wght@600;700;800&family=Hind+Vadodara:wght@600;700&family=Hind:wght@600;700&family=Kalam:wght@700&family=Mukta+Vaani:wght@600;700;800&family=Noto+Sans+Devanagari:wght@600;700;800&family=Noto+Sans+Gujarati:wght@600;700;800&family=Noto+Serif+Devanagari:wght@700;800&family=Noto+Serif+Gujarati:wght@700;800&family=Rasa:wght@600;700&family=Rozha+One&family=Shrikhand&family=Teko:wght@600;700&family=Tillana:wght@600;700;800&family=Yatra+One&display=swap"
       rel="stylesheet"
     />
+    <script>
+      window.__loadGoogleFont = function (family) {
+        if (!family) return
+        var id = 'gf-' + family.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+        if (document.getElementById(id)) return
+        var link = document.createElement('link')
+        link.id = id
+        link.rel = 'stylesheet'
+        link.href =
+          'https://fonts.googleapis.com/css2?family=' +
+          encodeURIComponent(family).replace(/%20/g, '+') +
+          ':wght@400;600;700;800&display=swap'
+        document.head.appendChild(link)
+      }
+    </script>
   </head>
   <body class="bg-[#080D10] text-white antialiased selection:bg-[#22FF88] selection:text-[#080D10]">
     <div id="root"></div>

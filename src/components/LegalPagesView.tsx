@@ -314,7 +314,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
                 original script backed up.
               </li>
               <li>
-                <strong className="text-white">108+ Pro Templates & 34 Fonts:</strong> From pure
+                <strong className="text-white">1,388+ Pro Templates & 210+ Google Fonts:</strong> From pure
                 plain-text lyric videos and romantic cursive scripts to mixed dual-font viral word
                 builds, karaoke sweeps, and 16 dedicated Gujarati and Hindi display fonts.
               </li>
@@ -336,9 +336,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
             <h2 className="text-lg font-bold text-white">Modular Creator Suite Roadmap</h2>
             <p>
               Signature Studio is expanding step by step into a 10-tool all-in-one workspace —
-              starting with our live <strong className="text-white">Auto Caption & Lyrics Studio</strong>,
-              followed by Kinetic Typography, Script to Video, Text to Voice, Viral Effects, Audio
-              Editor, Background Remover, Video Editor, and our dedicated Android mobile app.
+              featuring our live <strong className="text-white">Auto Caption & Lyrics Studio</strong>, Kinetic Typography, Script to Video, Signature Voice Studio, browser-based Vocal & Instrumental Splitter, and MediaPipe AI Video Background Changer, with more creator tools and our Android app on the way.
             </p>
           </section>
 
@@ -369,7 +367,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
             <div>
               <h1 className="text-2xl font-extrabold text-white sm:text-3xl">Privacy Policy</h1>
               <p className="text-xs text-studio-cyan">
-                Effective Date: December 11, 2026 · Signature Studio
+                Effective Date: December 15, 2026 · Signature Studio
               </p>
             </div>
           </div>
@@ -535,7 +533,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
             <div>
               <h1 className="text-2xl font-extrabold text-white sm:text-3xl">Terms of Service</h1>
               <p className="text-xs text-studio-cyan">
-                Effective Date: December 11, 2026 · Signature Studio
+                Effective Date: December 15, 2026 · Signature Studio
               </p>
             </div>
           </div>

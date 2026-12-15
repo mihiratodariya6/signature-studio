@@ -1,21 +1,7 @@
 User-agent: *
 Allow: /
+
 Disallow: /api/
+Disallow: /admin/
 
-# Explicitly allow AI Search / GEO Crawlers
-User-agent: Googlebot
-Allow: /
-
-User-agent: OAI-SearchBot
-Allow: /
-
-User-agent: GPTBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-Sitemap: https://signaturestudio.in/sitemap.xml
+Sitemap: https://signature-studio-plum-nine.vercel.app/sitemap.xml
