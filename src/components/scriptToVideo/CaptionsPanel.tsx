@@ -276,7 +276,7 @@ export const CaptionsPanel: React.FC<CaptionsPanelProps> = ({
             <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
               Font Family (Gujarati / Hindi / English)
             </label>
-            <select
+            <select id="select-CaptionsPanel-1" aria-label="CaptionsPanel option 1"
               value={subtitleStyle.fontFamily}
               onChange={(e) => {
                 const val = e.target.value

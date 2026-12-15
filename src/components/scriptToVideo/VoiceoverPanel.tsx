@@ -209,7 +209,7 @@ export const VoiceoverPanel: React.FC<VoiceoverPanelProps> = ({
             <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
               Target Scene for New Voiceover
             </label>
-            <select
+            <select id="select-VoiceoverPanel-1" aria-label="VoiceoverPanel option 1"
               value={activeScene?.id ?? ''}
               onChange={(e) => onSelectScene(e.target.value)}
               className="w-full rounded-lg border border-slate-800 bg-[#080C10] px-2.5 py-2 text-xs text-white outline-none focus:border-cyan-400"
@@ -295,7 +295,7 @@ export const VoiceoverPanel: React.FC<VoiceoverPanelProps> = ({
             </span>
           </div>
 
-          <select
+          <select id="select-VoiceoverPanel-2" aria-label="VoiceoverPanel option 2"
             value={selectedVoiceId}
             disabled={voices.length === 0}
             onChange={(e) => setSelectedVoiceId(e.target.value)}
@@ -480,7 +480,7 @@ export const VoiceoverPanel: React.FC<VoiceoverPanelProps> = ({
                         Assign to Scene (Auto-aligns start time)
                       </label>
                       <div className="flex gap-1.5">
-                        <select
+                        <select id="select-VoiceoverPanel-3" aria-label="VoiceoverPanel option 3"
                           value={track.sceneId ?? ''}
                           onChange={(e) =>
                             onAssignVoiceToScene(track.id, e.target.value || null, false)

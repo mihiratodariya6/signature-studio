@@ -1,19 +1,24 @@
 # Signature Studio
-> Free browser-based AI Auto Captions, Kinetic Typography, Script to Video, Signature Voice Studio, Vocal & Instrumental Splitter, and AI Video Background Changer built for Gujarati, Hindi, Hinglish, and English creators.
 
-## Live Studio Tools
-- Home & Quick Upload: https://signature-studio-plum-nine.vercel.app/
-- Auto Captions & Lyrics Studio (1,388+ templates, 210+ Google Fonts): https://signature-studio-plum-nine.vercel.app/captions
-- Kinetic Typography Studio: https://signature-studio-plum-nine.vercel.app/kinetic
-- Script to Video Studio: https://signature-studio-plum-nine.vercel.app/script
-- Signature Voice Studio (Multilingual TTS): https://signature-studio-plum-nine.vercel.app/tts
-- Vocal & Instrumental Splitter (Browser-native DSP): https://signature-studio-plum-nine.vercel.app/vocal-separation
-- AI Video Background Changer (MediaPipe local segmentation): https://signature-studio-plum-nine.vercel.app/background-change
+> Free browser-based AI Auto Captions, Kinetic Typography, Script to Video, Signature Voice Studio, Vocal & Instrumental Splitter, and AI Video Background Changer for Gujarati, Hindi, Hinglish, and English creators.
 
-## Guides & Legal Information
-- Creator Guides & Tutorials: https://signature-studio-plum-nine.vercel.app/guides
-- About Signature Studio: https://signature-studio-plum-nine.vercel.app/about
-- Contact Support (signaturestudio7006@gmail.com): https://signature-studio-plum-nine.vercel.app/contact
-- Privacy Policy: https://signature-studio-plum-nine.vercel.app/privacy-policy
-- Terms of Service: https://signature-studio-plum-nine.vercel.app/terms
-- Disclaimer: https://signature-studio-plum-nine.vercel.app/disclaimer
+No software installation or account wall is required for core tools. Media processing runs locally in the browser where supported, with zero permanent video storage.
+
+## Studio Tools
+
+- [Home & Quick Upload](https://signature-studio-plum-nine.vercel.app/): Landing workspace and quick entry into browser video and caption tools.
+- [Auto Captions & Lyrics Studio](https://signature-studio-plum-nine.vercel.app/captions): Generate Gujarati, Hindi, Hinglish, Gujlish, and English captions with 1,388+ templates, 210+ Google Fonts, and SRT export.
+- [Kinetic Typography Studio](https://signature-studio-plum-nine.vercel.app/kinetic): Create animated kinetic text and lyric videos directly in the browser.
+- [Script to Video Studio](https://signature-studio-plum-nine.vercel.app/script): Turn written scripts into narrated video scenes and captions.
+- [Signature Voice Studio](https://signature-studio-plum-nine.vercel.app/tts): Multilingual text-to-speech voice generation in the browser.
+- [Vocal & Instrumental Splitter](https://signature-studio-plum-nine.vercel.app/vocal-separation): Separate vocals and instrumental audio stems locally using Web Audio API.
+- [AI Video Background Changer](https://signature-studio-plum-nine.vercel.app/background-change): Replace or blur video backgrounds locally using MediaPipe segmentation.
+
+## Creator Guides & Site Info
+
+- [Creator Guides](https://signature-studio-plum-nine.vercel.app/guides): Step-by-step tutorials on Reels captions, Shorts retention, fonts, SRT files, and audio workflows.
+- [About Us](https://signature-studio-plum-nine.vercel.app/about): Mission, architecture, and privacy principles behind Signature Studio.
+- [Privacy Policy](https://signature-studio-plum-nine.vercel.app/privacy-policy): Details on temporary media handling, zero permanent storage, BYOK keys, and cookies.
+- [Terms of Service](https://signature-studio-plum-nine.vercel.app/terms): Usage terms, fair-usage limits, and content ownership rules.
+- [Disclaimer](https://signature-studio-plum-nine.vercel.app/disclaimer): Transcription accuracy notice, copyright responsibility, and third-party disclosures.
+- [Contact Us](https://signature-studio-plum-nine.vercel.app/contact): Support email and direct contact form.

@@ -793,7 +793,7 @@ export const LegalPagesView: React.FC<LegalPagesViewProps> = ({
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                     Topic
                   </label>
-                  <select
+                  <select id="select-LegalPagesView-1" aria-label="LegalPagesView option 1"
                     value={contactTopic}
                     onChange={(e) => setContactTopic(e.target.value)}
                     className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-white outline-none focus:border-studio-neon"

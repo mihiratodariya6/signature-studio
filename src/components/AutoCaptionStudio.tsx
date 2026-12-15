@@ -1833,7 +1833,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                     Audio Mode
                   </label>
-                  <select
+                  <select id="select-AutoCaptionStudio-1" aria-label="AutoCaptionStudio option 1"
                     value={transcriptionMode}
                     onChange={(e) => setTranscriptionMode(e.target.value as TranscriptionMode)}
                     className="w-full rounded-xl border border-studio-cyan/50 bg-studio-bg px-2.5 py-2 text-xs font-bold text-studio-cyan outline-none focus:border-studio-cyan"
@@ -1847,7 +1847,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                     Language
                   </label>
-                  <select
+                  <select id="select-AutoCaptionStudio-2" aria-label="AutoCaptionStudio option 2"
                     value={language}
                     onChange={(e) => setLanguage(e.target.value as 'auto' | 'gu' | 'hi' | 'en')}
                     className="w-full rounded-xl border border-studio-border bg-studio-bg px-2.5 py-2 text-xs font-semibold text-white outline-none focus:border-studio-neon"
@@ -1863,7 +1863,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-neon">
                     Caption Script
                   </label>
-                  <select
+                  <select id="select-AutoCaptionStudio-3" aria-label="AutoCaptionStudio option 3"
                     value={outputMode}
                     onChange={(e) => setOutputMode(e.target.value as CaptionOutputMode)}
                     className="w-full rounded-xl border border-studio-neon/50 bg-studio-bg px-2.5 py-2 text-xs font-bold text-studio-neon outline-none focus:border-studio-neon"
@@ -1878,7 +1878,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                     AI Engine
                   </label>
-                  <select
+                  <select id="select-AutoCaptionStudio-4" aria-label="AutoCaptionStudio option 4"
                     value={modelId}
                     onChange={(e) => setModelId(e.target.value as ModelChoice)}
                     className="w-full rounded-xl border border-studio-border bg-studio-bg px-2.5 py-2 text-xs font-semibold text-white outline-none focus:border-studio-neon"
@@ -2489,7 +2489,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                         <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                           Caption Mode
                         </label>
-                        <select
+                        <select id="select-AutoCaptionStudio-5" aria-label="AutoCaptionStudio option 5"
                           value={style.mode}
                           onChange={(e) =>
                             updateStyle((p) => ({
@@ -2508,7 +2508,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                         <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                           Animation Effect
                         </label>
-                        <select
+                        <select id="select-AutoCaptionStudio-6" aria-label="AutoCaptionStudio option 6"
                           value={style.animation}
                           onChange={(e) =>
                             updateStyle((p) => ({
@@ -2536,7 +2536,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       <label className="mb-1 block text-[10px] font-bold uppercase text-studio-cyan">
                         Mixed Accent Font (for Spoken / Emphasized Words)
                       </label>
-                      <select
+                      <select id="select-AutoCaptionStudio-7" aria-label="AutoCaptionStudio option 7"
                         value={style.accentFontFamily || ''}
                         onChange={(e) => {
                           if (e.target.value) loadGoogleFont(e.target.value)
@@ -3294,7 +3294,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                     Frame Rate (FPS)
                   </label>
-                  <select
+                  <select id="select-AutoCaptionStudio-8" aria-label="AutoCaptionStudio option 8"
                     value={exportOptions.fps}
                     onChange={(e) =>
                       setExportOptions((prev) => ({
@@ -3314,7 +3314,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                   <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                     Video Format
                   </label>
-                  <select
+                  <select id="select-AutoCaptionStudio-9" aria-label="AutoCaptionStudio option 9"
                     value={exportOptions.mimeType}
                     onChange={(e) =>
                       setExportOptions((prev) => ({ ...prev, mimeType: e.target.value }))

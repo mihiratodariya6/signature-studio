@@ -611,7 +611,7 @@ export const ScriptToVideoDashboard: React.FC<ScriptToVideoDashboardProps> = ({
               <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
                 Default Category
               </label>
-              <select
+              <select id="select-ScriptToVideoDashboard-1" aria-label="ScriptToVideoDashboard option 1"
                 value={defaultCategory}
                 onChange={(e) => onChangeDefaults({ category: e.target.value as S2VCategory })}
                 className="w-full rounded-lg border border-slate-800 bg-[#0A0F14] px-3 py-2 text-white"

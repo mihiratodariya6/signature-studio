@@ -337,7 +337,7 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({
               <label className="mb-1 block text-[10px] font-bold uppercase text-studio-muted">
                 What Do You Create?
               </label>
-              <select
+              <select id="select-SeoAndLegalHub-1" aria-label="SeoAndLegalHub option 1"
                 value={leadNiche}
                 onChange={(e) => setLeadNiche(e.target.value)}
                 className="w-full rounded-xl border border-studio-border bg-studio-surface px-3 py-2 text-xs text-white outline-none focus:border-studio-neon"

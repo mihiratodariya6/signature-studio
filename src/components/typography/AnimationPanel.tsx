@@ -135,7 +135,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
         <div className="grid grid-cols-1 gap-2">
           <div>
             <label className="mb-1 block text-[10px] text-slate-400">Entrance Animation</label>
-            <select
+            <select id="select-AnimationPanel-1" aria-label="AnimationPanel option 1"
               value={anim.entrance}
               onChange={(e) =>
                 onUpdateAnimation({ entrance: e.target.value as EntranceAnimationType })
@@ -153,7 +153,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="mb-1 block text-[10px] text-slate-400">Exit Animation</label>
-              <select
+              <select id="select-AnimationPanel-2" aria-label="AnimationPanel option 2"
                 value={anim.exit}
                 onChange={(e) => onUpdateAnimation({ exit: e.target.value as ExitAnimationType })}
                 className="w-full rounded-lg border border-slate-800 bg-[#0A0F14] px-2.5 py-1.5 text-white outline-none focus:border-cyan-400"
@@ -167,7 +167,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-[10px] text-slate-400">Continuous Loop</label>
-              <select
+              <select id="select-AnimationPanel-3" aria-label="AnimationPanel option 3"
                 value={anim.continuous}
                 onChange={(e) =>
                   onUpdateAnimation({ continuous: e.target.value as ContinuousAnimationType })
@@ -584,7 +584,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
           <ProBadge featureId="custom_animation_curves" compact />
         </div>
 
-        <select
+        <select id="select-AnimationPanel-4" aria-label="AnimationPanel option 4"
           value={anim.easing}
           onChange={(e) => onUpdateAnimation({ easing: e.target.value as EasingName })}
           className="w-full rounded-lg border border-slate-800 bg-[#0A0F14] px-2.5 py-1.5 text-white"
@@ -631,7 +631,7 @@ export const AnimationPanel: React.FC<AnimationPanelProps> = ({
         </div>
 
         <div className="flex gap-1.5">
-          <select
+          <select id="select-AnimationPanel-5" aria-label="AnimationPanel option 5"
             value={kfProp}
             onChange={(e) => setKfProp(e.target.value as KeyframeProperty)}
             className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-[#0A0F14] px-2 py-1 text-[11px] text-white"

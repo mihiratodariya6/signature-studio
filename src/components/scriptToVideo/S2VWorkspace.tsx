@@ -748,7 +748,7 @@ export const S2VWorkspace: React.FC<S2VWorkspaceProps> = ({
                     <label className="mb-1 block text-[10px] text-slate-400">
                       Color Grade Preset
                     </label>
-                    <select
+                    <select id="select-S2VWorkspace-1" aria-label="S2VWorkspace option 1"
                       value={activeScene.effects.colorGradePreset}
                       onChange={(e) =>
                         updateActiveEffects({
@@ -961,7 +961,7 @@ export const S2VWorkspace: React.FC<S2VWorkspaceProps> = ({
                   <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
                     Font Family
                   </label>
-                  <select
+                  <select id="select-S2VWorkspace-2" aria-label="S2VWorkspace option 2"
                     value={activeOverlay.fontFamily}
                     onChange={(e) => {
                       const val = e.target.value
@@ -1089,7 +1089,7 @@ export const S2VWorkspace: React.FC<S2VWorkspaceProps> = ({
 
                 <div>
                   <label className="mb-1 block text-[10px] text-slate-400">Animation</label>
-                  <select
+                  <select id="select-S2VWorkspace-3" aria-label="S2VWorkspace option 3"
                     value={activeOverlay.animation}
                     onChange={(e) =>
                       onUpdateTextOverlay(activeOverlay.id, {
@@ -1204,7 +1204,7 @@ export const S2VWorkspace: React.FC<S2VWorkspaceProps> = ({
 
                     <label>
                       <span className="block text-[9px] text-slate-400">Transition</span>
-                      <select
+                      <select id="select-S2VWorkspace-4" aria-label="S2VWorkspace option 4"
                         value={activeScene.transition}
                         onChange={(e) =>
                           onUpdateScene(activeScene.id, {
@@ -1229,7 +1229,7 @@ export const S2VWorkspace: React.FC<S2VWorkspaceProps> = ({
                     <span className="block text-[10px] text-slate-400">
                       Camera Motion Animation
                     </span>
-                    <select
+                    <select id="select-S2VWorkspace-5" aria-label="S2VWorkspace option 5"
                       value={activeScene.mediaMotion}
                       onChange={(e) =>
                         onUpdateScene(activeScene.id, {

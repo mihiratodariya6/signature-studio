@@ -1387,7 +1387,7 @@ export const TypographyStudio: React.FC<TypographyStudioProps> = ({ onBack }) =>
                 <span className="block text-[10px] font-bold uppercase text-slate-400">
                   Frame Rate
                 </span>
-                <select
+                <select id="select-TypographyStudio-1" aria-label="TypographyStudio option 1"
                   value={project.fps}
                   onChange={(e) =>
                     commitProject((p) => ({

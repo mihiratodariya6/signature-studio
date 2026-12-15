@@ -290,7 +290,7 @@ export const SceneBreakdownPanel: React.FC<SceneBreakdownPanelProps> = ({
                         <span className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
                           Transition
                         </span>
-                        <select
+                        <select id="select-SceneBreakdownPanel-1" aria-label="SceneBreakdownPanel option 1"
                           value={scene.transition}
                           onChange={(e) =>
                             onUpdateScene(scene.id, {

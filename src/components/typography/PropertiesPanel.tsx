@@ -128,7 +128,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
                 Font Family
               </label>
-              <select
+              <select id="select-PropertiesPanel-1" aria-label="PropertiesPanel option 1"
                 value={layer.fontFamily}
                 onChange={(e) => {
                   const val = e.target.value
@@ -149,7 +149,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
                 Weight
               </label>
-              <select
+              <select id="select-PropertiesPanel-2" aria-label="PropertiesPanel option 2"
                 value={layer.fontWeight}
                 onChange={(e) => {
                   const w = parseInt(e.target.value, 10)

@@ -233,7 +233,7 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
           <label className="mb-1 block text-[10px] text-slate-400">
             Verified System Voices ({voices.length})
           </label>
-          <select
+          <select id="select-VoicePanel-1" aria-label="VoicePanel option 1"
             value={selectedVoiceId}
             disabled={voices.length === 0}
             onChange={(e) => setSelectedVoiceId(e.target.value)}
@@ -421,7 +421,7 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({
         ) : (
           <>
             <div className="flex gap-1.5">
-              <select
+              <select id="select-VoicePanel-2" aria-label="VoicePanel option 2"
                 value={syncAudioId}
                 disabled={audioTracks.length === 0}
                 onChange={(e) => setSyncAudioId(e.target.value)}
