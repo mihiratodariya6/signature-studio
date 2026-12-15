@@ -14,7 +14,7 @@ const USER_KEY_STORAGE = 'sig_studio_user_groq_key'
 const SHARED_USAGE_STORAGE = 'sig_studio_shared_cloud_usage'
 
 export const SHARED_DAILY_FREE_LIMIT = 5
-export const SHARED_MAX_CLIP_SECONDS = 90
+export const SHARED_MAX_CLIP_SECONDS = 600
 
 export class CloudTranscribeError extends Error {
   status: number
