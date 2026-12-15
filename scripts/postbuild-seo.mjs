@@ -446,9 +446,7 @@ const CANONICAL_SYNC_SCRIPT = `
 for (const page of STATIC_PAGES) {
   const html = renderStaticPage(page)
   fs.writeFileSync(path.join(DIST_DIR, `${page.slug}.html`), html, 'utf8')
-  fs.mkdirSync(path.join(DIST_DIR, page.slug), { recursive: true })
-  fs.writeFileSync(path.join(DIST_DIR, page.slug, 'index.html'), html, 'utf8')
-  console.log(`Generated static SEO page: dist/${page.slug}.html & dist/${page.slug}/index.html`)
+  console.log(`Generated static SEO page: dist/${page.slug}.html`)
 }
 
 // 2. Patch dist/index.html with canonical sync + crawlable home fallback inside #root
@@ -500,7 +498,5 @@ for (const tool of TOOL_PAGES) {
     .replace('<div id="root"></div>', `<div id="root">${tool.fallbackHtml}</div>`)
 
   fs.writeFileSync(path.join(DIST_DIR, `${tool.slug}.html`), html, 'utf8')
-  fs.mkdirSync(path.join(DIST_DIR, tool.slug), { recursive: true })
-  fs.writeFileSync(path.join(DIST_DIR, tool.slug, 'index.html'), html, 'utf8')
-  console.log(`Generated prerendered tool route: dist/${tool.slug}.html & dist/${tool.slug}/index.html`)
+  console.log(`Generated prerendered tool route: dist/${tool.slug}.html`)
 }

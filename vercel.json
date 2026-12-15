@@ -3,7 +3,52 @@
   "trailingSlash": false,
   "headers": [
     {
-      "source": "/:slug(guides|about|privacy-policy|terms|disclaimer|contact|captions|kinetic|script|tts|vocal-separation|background-change)",
+      "source": "/privacy-policy",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/terms",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/about",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/contact",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/disclaimer",
       "headers": [
         {
           "key": "Cache-Control",
@@ -14,59 +59,31 @@
   ],
   "rewrites": [
     {
-      "source": "/guides",
-      "destination": "/guides.html"
-    },
-    {
-      "source": "/guides/",
-      "destination": "/guides.html"
-    },
-    {
-      "source": "/about",
-      "destination": "/about.html"
-    },
-    {
-      "source": "/about/",
-      "destination": "/about.html"
-    },
-    {
       "source": "/privacy-policy",
       "destination": "/privacy-policy.html"
     },
     {
-      "source": "/privacy-policy/",
-      "destination": "/privacy-policy.html"
+      "source": "/guides",
+      "destination": "/guides.html"
     },
     {
       "source": "/terms",
       "destination": "/terms.html"
     },
     {
-      "source": "/terms/",
-      "destination": "/terms.html"
-    },
-    {
-      "source": "/disclaimer",
-      "destination": "/disclaimer.html"
-    },
-    {
-      "source": "/disclaimer/",
-      "destination": "/disclaimer.html"
+      "source": "/about",
+      "destination": "/about.html"
     },
     {
       "source": "/contact",
       "destination": "/contact.html"
     },
     {
-      "source": "/contact/",
-      "destination": "/contact.html"
+      "source": "/disclaimer",
+      "destination": "/disclaimer.html"
     },
     {
       "source": "/captions",
-      "destination": "/captions.html"
-    },
-    {
-      "source": "/captions/",
       "destination": "/captions.html"
     },
     {
@@ -74,15 +91,7 @@
       "destination": "/kinetic.html"
     },
     {
-      "source": "/kinetic/",
-      "destination": "/kinetic.html"
-    },
-    {
       "source": "/script",
-      "destination": "/script.html"
-    },
-    {
-      "source": "/script/",
       "destination": "/script.html"
     },
     {
@@ -90,23 +99,11 @@
       "destination": "/tts.html"
     },
     {
-      "source": "/tts/",
-      "destination": "/tts.html"
-    },
-    {
       "source": "/vocal-separation",
       "destination": "/vocal-separation.html"
     },
     {
-      "source": "/vocal-separation/",
-      "destination": "/vocal-separation.html"
-    },
-    {
       "source": "/background-change",
-      "destination": "/background-change.html"
-    },
-    {
-      "source": "/background-change/",
       "destination": "/background-change.html"
     },
     {
