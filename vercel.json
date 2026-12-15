@@ -55,6 +55,186 @@
           "value": "public, max-age=0, must-revalidate"
         }
       ]
+    },
+    {
+      "source": "/guides/gujarati-captions-reels",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/hindi-auto-captions-youtube-shorts",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/separate-vocals-from-song-free",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/kinetic-typography-lyric-videos",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/hinglish-gujlish-subtitles-engagement",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/best-fonts-reels-captions-2026",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/change-video-background-without-green-screen",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/word-by-word-captions-vs-normal-subtitles",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/free-alternative-to-capcut-captions",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/export-srt-files-for-youtube",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/vertical-vs-square-vs-horizontal-video-format",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/ai-captions-boost-watch-time",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/turn-script-into-voiceover-video-free",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/top-10-caption-styles-instagram-reels",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/make-karaoke-style-lyric-video-free",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/gujarati-content-creators-tools-2026",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/remove-background-noise-vlogs-free",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/why-captions-increase-social-media-reach",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/beginners-guide-first-viral-reel",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guides/breaking-news-style-captions-videos",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
     }
   ],
   "rewrites": [
@@ -105,6 +285,86 @@
     {
       "source": "/background-change",
       "destination": "/background-change.html"
+    },
+    {
+      "source": "/guides/gujarati-captions-reels",
+      "destination": "/guides/gujarati-captions-reels.html"
+    },
+    {
+      "source": "/guides/hindi-auto-captions-youtube-shorts",
+      "destination": "/guides/hindi-auto-captions-youtube-shorts.html"
+    },
+    {
+      "source": "/guides/separate-vocals-from-song-free",
+      "destination": "/guides/separate-vocals-from-song-free.html"
+    },
+    {
+      "source": "/guides/kinetic-typography-lyric-videos",
+      "destination": "/guides/kinetic-typography-lyric-videos.html"
+    },
+    {
+      "source": "/guides/hinglish-gujlish-subtitles-engagement",
+      "destination": "/guides/hinglish-gujlish-subtitles-engagement.html"
+    },
+    {
+      "source": "/guides/best-fonts-reels-captions-2026",
+      "destination": "/guides/best-fonts-reels-captions-2026.html"
+    },
+    {
+      "source": "/guides/change-video-background-without-green-screen",
+      "destination": "/guides/change-video-background-without-green-screen.html"
+    },
+    {
+      "source": "/guides/word-by-word-captions-vs-normal-subtitles",
+      "destination": "/guides/word-by-word-captions-vs-normal-subtitles.html"
+    },
+    {
+      "source": "/guides/free-alternative-to-capcut-captions",
+      "destination": "/guides/free-alternative-to-capcut-captions.html"
+    },
+    {
+      "source": "/guides/export-srt-files-for-youtube",
+      "destination": "/guides/export-srt-files-for-youtube.html"
+    },
+    {
+      "source": "/guides/vertical-vs-square-vs-horizontal-video-format",
+      "destination": "/guides/vertical-vs-square-vs-horizontal-video-format.html"
+    },
+    {
+      "source": "/guides/ai-captions-boost-watch-time",
+      "destination": "/guides/ai-captions-boost-watch-time.html"
+    },
+    {
+      "source": "/guides/turn-script-into-voiceover-video-free",
+      "destination": "/guides/turn-script-into-voiceover-video-free.html"
+    },
+    {
+      "source": "/guides/top-10-caption-styles-instagram-reels",
+      "destination": "/guides/top-10-caption-styles-instagram-reels.html"
+    },
+    {
+      "source": "/guides/make-karaoke-style-lyric-video-free",
+      "destination": "/guides/make-karaoke-style-lyric-video-free.html"
+    },
+    {
+      "source": "/guides/gujarati-content-creators-tools-2026",
+      "destination": "/guides/gujarati-content-creators-tools-2026.html"
+    },
+    {
+      "source": "/guides/remove-background-noise-vlogs-free",
+      "destination": "/guides/remove-background-noise-vlogs-free.html"
+    },
+    {
+      "source": "/guides/why-captions-increase-social-media-reach",
+      "destination": "/guides/why-captions-increase-social-media-reach.html"
+    },
+    {
+      "source": "/guides/beginners-guide-first-viral-reel",
+      "destination": "/guides/beginners-guide-first-viral-reel.html"
+    },
+    {
+      "source": "/guides/breaking-news-style-captions-videos",
+      "destination": "/guides/breaking-news-style-captions-videos.html"
     },
     {
       "source": "/((?!api/|assets/|.*\\.html$|robots\\.txt|sitemap\\.xml|llms\\.txt|manifest\\.json|logo\\.png|favicon).*)",

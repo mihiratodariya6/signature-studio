@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && node scripts/postbuild-seo.mjs",
+    "build": "tsc -b && vite build && node scripts/postbuild-seo.mjs && node scripts/postbuild-guides.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },
