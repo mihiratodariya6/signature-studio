@@ -1,7 +1,24 @@
 {
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/:slug(guides|about|privacy-policy|terms|disclaimer|contact|captions|kinetic|script|tts|vocal-separation|background-change)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/guides",
+      "destination": "/guides.html"
+    },
+    {
+      "source": "/guides/",
       "destination": "/guides.html"
     },
     {
@@ -9,7 +26,15 @@
       "destination": "/about.html"
     },
     {
+      "source": "/about/",
+      "destination": "/about.html"
+    },
+    {
       "source": "/privacy-policy",
+      "destination": "/privacy-policy.html"
+    },
+    {
+      "source": "/privacy-policy/",
       "destination": "/privacy-policy.html"
     },
     {
@@ -17,7 +42,15 @@
       "destination": "/terms.html"
     },
     {
+      "source": "/terms/",
+      "destination": "/terms.html"
+    },
+    {
       "source": "/disclaimer",
+      "destination": "/disclaimer.html"
+    },
+    {
+      "source": "/disclaimer/",
       "destination": "/disclaimer.html"
     },
     {
@@ -25,7 +58,15 @@
       "destination": "/contact.html"
     },
     {
+      "source": "/contact/",
+      "destination": "/contact.html"
+    },
+    {
       "source": "/captions",
+      "destination": "/captions.html"
+    },
+    {
+      "source": "/captions/",
       "destination": "/captions.html"
     },
     {
@@ -33,7 +74,15 @@
       "destination": "/kinetic.html"
     },
     {
+      "source": "/kinetic/",
+      "destination": "/kinetic.html"
+    },
+    {
       "source": "/script",
+      "destination": "/script.html"
+    },
+    {
+      "source": "/script/",
       "destination": "/script.html"
     },
     {
@@ -41,7 +90,15 @@
       "destination": "/tts.html"
     },
     {
+      "source": "/tts/",
+      "destination": "/tts.html"
+    },
+    {
       "source": "/vocal-separation",
+      "destination": "/vocal-separation.html"
+    },
+    {
+      "source": "/vocal-separation/",
       "destination": "/vocal-separation.html"
     },
     {
@@ -49,10 +106,12 @@
       "destination": "/background-change.html"
     },
     {
-      "source": "/((?!api/|assets/|robots\\.txt|sitemap\\.xml|llms\\.txt|manifest\\.json|logo\\.png|favicon).*)",
+      "source": "/background-change/",
+      "destination": "/background-change.html"
+    },
+    {
+      "source": "/((?!api/|assets/|.*\\.html$|robots\\.txt|sitemap\\.xml|llms\\.txt|manifest\\.json|logo\\.png|favicon).*)",
       "destination": "/index.html"
     }
-  ],
-  "cleanUrls": true,
-  "trailingSlash": false
+  ]
 }
