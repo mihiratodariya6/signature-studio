@@ -1,5 +1,4 @@
 // src/engines/backgroundChange/backgroundSegmenter.ts
-import { SelfieSegmentation, type Results } from '@mediapipe/selfie_segmentation'
 
 export type BackgroundReplacement =
   | { type: 'color'; color: string }
@@ -14,17 +13,95 @@ export interface BackgroundSegmenterOptions {
   edgeFeatherPx?: number
 }
 
+interface MediaPipeResults {
+  image: CanvasImageSource
+  segmentationMask: CanvasImageSource
+}
+
+interface MediaPipeSelfieSegmentationInstance {
+  setOptions(options: { modelSelection: 0 | 1 }): void
+  onResults(callback: (results: MediaPipeResults) => void): void
+  send(input: { image: HTMLVideoElement | HTMLCanvasElement }): Promise<void>
+  close(): Promise<void>
+}
+
+interface MediaPipeSelfieSegmentationConstructor {
+  new (config: { locateFile: (file: string) => string }): MediaPipeSelfieSegmentationInstance
+}
+
+declare global {
+  interface Window {
+    SelfieSegmentation?: MediaPipeSelfieSegmentationConstructor
+  }
+}
+
+const MEDIAPIPE_BASE_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation'
+let scriptLoadPromise: Promise<MediaPipeSelfieSegmentationConstructor> | null = null
+
+async function loadSelfieSegmentationConstructor(): Promise<MediaPipeSelfieSegmentationConstructor> {
+  if (typeof window === 'undefined') {
+    throw new Error('SelfieSegmentation requires a browser environment.')
+  }
+
+  if (window.SelfieSegmentation) {
+    return window.SelfieSegmentation
+  }
+
+  if (scriptLoadPromise) {
+    return scriptLoadPromise
+  }
+
+  scriptLoadPromise = new Promise<MediaPipeSelfieSegmentationConstructor>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-mediapipe-selfie-segmentation="true"]'
+    )
+
+    const onReady = () => {
+      if (window.SelfieSegmentation) {
+        resolve(window.SelfieSegmentation)
+      } else {
+        scriptLoadPromise = null
+        reject(new Error('MediaPipe SelfieSegmentation loaded without global constructor.'))
+      }
+    }
+
+    const onFail = () => {
+      scriptLoadPromise = null
+      reject(new Error('Failed to load MediaPipe SelfieSegmentation script.'))
+    }
+
+    if (existing) {
+      existing.addEventListener('load', onReady, { once: true })
+      existing.addEventListener('error', onFail, { once: true })
+      return
+    }
+
+    const script = document.createElement('script')
+    script.src = `${MEDIAPIPE_BASE_URL}/selfie_segmentation.js`
+    script.async = true
+    script.dataset.mediapipeSelfieSegmentation = 'true'
+    script.onload = onReady
+    script.onerror = onFail
+    document.head.appendChild(script)
+  })
+
+  return scriptLoadPromise
+}
+
 export class VideoBackgroundChanger {
-  private segmenter: SelfieSegmentation | null = null
+  private segmenter: MediaPipeSelfieSegmentationInstance | null = null
+  private initPromise: Promise<MediaPipeSelfieSegmentationInstance> | null = null
   private maskCanvas: HTMLCanvasElement
   private maskCtx: CanvasRenderingContext2D
   private fgCanvas: HTMLCanvasElement
   private fgCtx: CanvasRenderingContext2D
-  private pendingResolve: ((results: Results) => void) | null = null
+  private pendingResolve: ((results: MediaPipeResults) => void) | null = null
+  private modelSelection: 0 | 1
   private edgeFeatherPx: number
   private isClosed = false
 
   constructor(options: BackgroundSegmenterOptions = {}) {
+    this.modelSelection = options.modelSelection ?? 1
     this.edgeFeatherPx = options.edgeFeatherPx ?? 2
 
     this.maskCanvas = document.createElement('canvas')
@@ -36,25 +113,30 @@ export class VideoBackgroundChanger {
     const fCtx = this.fgCanvas.getContext('2d')
     if (!fCtx) throw new Error('Could not create 2D foreground canvas.')
     this.fgCtx = fCtx
+  }
 
-    const seg = new SelfieSegmentation({
-      locateFile: (file) =>
-        `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`,
-    })
+  private async ensureSegmenter(): Promise<MediaPipeSelfieSegmentationInstance> {
+    if (this.segmenter) return this.segmenter
+    if (this.initPromise) return this.initPromise
 
-    seg.setOptions({
-      modelSelection: options.modelSelection ?? 1,
-    })
+    this.initPromise = (async () => {
+      const Ctor = await loadSelfieSegmentationConstructor()
+      const seg = new Ctor({
+        locateFile: (file) => `${MEDIAPIPE_BASE_URL}/${file}`,
+      })
+      seg.setOptions({ modelSelection: this.modelSelection })
+      seg.onResults((results) => {
+        if (this.pendingResolve) {
+          const resolve = this.pendingResolve
+          this.pendingResolve = null
+          resolve(results)
+        }
+      })
+      this.segmenter = seg
+      return seg
+    })()
 
-    seg.onResults((results) => {
-      if (this.pendingResolve) {
-        const resolve = this.pendingResolve
-        this.pendingResolve = null
-        resolve(results)
-      }
-    })
-
-    this.segmenter = seg
+    return this.initPromise
   }
 
   /**
@@ -66,7 +148,7 @@ export class VideoBackgroundChanger {
     outputCanvas: HTMLCanvasElement,
     background: BackgroundReplacement
   ): Promise<void> {
-    if (this.isClosed || !this.segmenter) return
+    if (this.isClosed) return
 
     const width =
       source instanceof HTMLVideoElement ? source.videoWidth || outputCanvas.width : source.width
@@ -85,9 +167,12 @@ export class VideoBackgroundChanger {
       this.fgCanvas.height = height
     }
 
-    const results = await new Promise<Results>((resolve) => {
+    const segmenter = await this.ensureSegmenter()
+    if (this.isClosed) return
+
+    const results = await new Promise<MediaPipeResults>((resolve) => {
       this.pendingResolve = resolve
-      void this.segmenter!.send({ image: source })
+      void segmenter.send({ image: source })
     })
 
     const outCtx = outputCanvas.getContext('2d')
@@ -153,7 +238,6 @@ export class VideoBackgroundChanger {
     }
 
     if (bg.type === 'image') {
-      // Cover-fit background image without stretching
       const imgW =
         bg.image instanceof HTMLImageElement ? bg.image.naturalWidth : bg.image.width
       const imgH =
