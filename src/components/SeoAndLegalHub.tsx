@@ -414,7 +414,7 @@ export const SeoAndLegalHub: React.FC<SeoAndLegalHubProps> = ({
           <div className="max-w-md space-y-2">
             <div className="flex items-center gap-2.5">
               <img
-                src="/logo.png"
+                src="/logo.webp"
                 alt="Signature Studio"
                 className="h-8 w-8 rounded-lg object-contain"
               />

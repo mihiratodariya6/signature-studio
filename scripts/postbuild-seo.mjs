@@ -31,13 +31,13 @@ function renderStaticPage({ slug, title, description, heading, subtitle, bodyHtm
     <meta name="description" content="${description}" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <link rel="canonical" href="${canonicalUrl}" />
-    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="icon" type="image/png" href="/logo.webp" />
     <meta property="og:type" content="article" />
     <meta property="og:site_name" content="Signature Studio" />
     <meta property="og:url" content="${canonicalUrl}" />
     <meta property="og:title" content="${title}" />
     <meta property="og:description" content="${description}" />
-    <meta property="og:image" content="${SITE_URL}/logo.png" />
+    <meta property="og:image" content="${SITE_URL}/logo.webp" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="${canonicalUrl}" />
     <meta name="twitter:title" content="${title}" />

@@ -356,7 +356,7 @@ export default function App() {
             className="flex items-center gap-3 text-left"
           >
             <img
-              src="/logo.png"
+              src="/logo.webp"
               alt="Signature Studio Logo"
               className="h-9 w-9 rounded-xl object-contain"
             />

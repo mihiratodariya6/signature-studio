@@ -60,7 +60,7 @@ export const TypographyToolbar: React.FC<TypographyToolbarProps> = ({
 
         <div className="flex items-center gap-2">
           <img
-            src="/logo.png"
+            src="/logo.webp"
             alt="Signature Studio"
             className="h-6 w-6 rounded-md object-contain"
           />
