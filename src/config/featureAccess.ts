@@ -137,6 +137,32 @@ export const FEATURE_ACCESS = {
   },
 
   // =========================================================================
+  // AI AUDIO & VIDEO TOOLS — FREE FEATURES (PHASE 1)
+  // =========================================================================
+  vocal_separation: {
+    id: 'vocal_separation',
+    label: 'AI Vocal & Instrumental Separation',
+    description: 'Separate songs and clips into clean vocal and instrumental tracks via Demucs.',
+    tier: 'FREE',
+    enabled: true,
+    phaseOneEnabled: true,
+    status: 'AVAILABLE',
+    showBadgeInPhaseOne: false,
+    category: 'audio',
+  },
+  background_change: {
+    id: 'background_change',
+    label: 'AI Video Background Change',
+    description: 'Segment person from video frames locally with MediaPipe and replace with color, gradient, blur, or image.',
+    tier: 'FREE',
+    enabled: true,
+    phaseOneEnabled: true,
+    status: 'AVAILABLE',
+    showBadgeInPhaseOne: false,
+    category: 'ai',
+  },
+
+  // =========================================================================
   // TYPOGRAPHY STUDIO — FUTURE PRO FEATURES (100% UNLOCKED IN PHASE 1)
   // =========================================================================
   advanced_3d_engine: {

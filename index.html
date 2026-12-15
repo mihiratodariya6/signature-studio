@@ -1,6 +1,26 @@
 <!doctype html>
 <html lang="en" class="dark">
   <head>
+    <!-- Dynamic Google Fonts CDN Preconnect & Loader -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<script>
+  window.__loadGoogleFont = function (family, weights) {
+    if (!family) return;
+    var clean = String(family).split(',')[0].replace(/["']/g, '').trim();
+    if (!clean || document.querySelector('link[data-signature-gfont="' + clean + '"]')) return;
+    var link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href =
+      'https://fonts.googleapis.com/css2?family=' +
+      encodeURIComponent(clean).replace(/%20/g, '+') +
+      ':wght@' +
+      (weights || '400;600;700;800') +
+      '&display=swap';
+    link.setAttribute('data-signature-gfont', clean);
+    document.head.appendChild(link);
+  };
+</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
     <meta name="theme-color" content="#080D10" />

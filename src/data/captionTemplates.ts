@@ -423,7 +423,7 @@ const FLAGSHIP_TEMPLATES: CaptionStyle[] = [
   }),
 ]
 
-// Curated Generator Matrix: adds 84 distinct pro designs across every category (Total = 108 Templates)
+// Curated Generator Matrix: adds 84 distinct pro designs across every category
 interface PaletteSpec {
   name: string
   text: string
@@ -724,7 +724,148 @@ BLUEPRINTS.forEach((bp, bpIdx) => {
   })
 })
 
-export const ALL_CAPTION_TEMPLATES: CaptionStyle[] = [
-  ...FLAGSHIP_TEMPLATES,
-  ...GENERATED_TEMPLATES,
+// ============================================================================
+// PROCEDURAL 1,000+ TEMPLATE GENERATOR (16 Base Styles × 10 Color Themes × 8 Animations = 1,280)
+// ============================================================================
+interface BaseTemplateRecipe {
+  id: string
+  name: string
+  category: Exclude<TemplateCategory, 'all'>
+  fontFamily: string
+  accentFontFamily?: string
+  fontWeight: CaptionStyle['fontWeight']
+  fontStyle: CaptionStyle['fontStyle']
+  mode: CaptionDisplayMode
+  fontSize: number
+  uppercase: boolean
+  strokeWidth: number
+  bgOpacity: number
+  boxRadius: number
+  glowBlur: number
+  shadow: boolean
+  letterSpacing: number
+  positionY: number
+  progressiveBuild: boolean
+  tag: string
+}
+
+interface ColorThemeRecipe {
+  id: string
+  name: string
+  textColor: string
+  highlightColor: string
+  strokeColor: string
+  glowColor: string
+  bgColor: string
+}
+
+interface AnimationRecipe {
+  id: CaptionAnimation
+  label: string
+  progressive?: boolean
+}
+
+const PROCEDURAL_BASE_STYLES: BaseTemplateRecipe[] = [
+  { id: 'neon-pulse', name: 'Neon Pulse', category: 'neon', fontFamily: '"Montserrat", sans-serif', fontWeight: '900', fontStyle: 'normal', mode: 'word', fontSize: 5.6, uppercase: true, strokeWidth: 3, bgOpacity: 0, boxRadius: 0.3, glowBlur: 18, shadow: true, letterSpacing: 1, positionY: 78, progressiveBuild: false, tag: 'Neon Glow' },
+  { id: 'karaoke-stage', name: 'Karaoke Stage', category: 'lyrics', fontFamily: '"Poppins", sans-serif', fontWeight: '800', fontStyle: 'normal', mode: 'word', fontSize: 5.4, uppercase: false, strokeWidth: 4, bgOpacity: 0.35, boxRadius: 0.32, glowBlur: 8, shadow: true, letterSpacing: 0.5, positionY: 80, progressiveBuild: false, tag: 'Karaoke' },
+  { id: 'box-pill', name: 'Box Pill', category: 'box', fontFamily: '"Inter", sans-serif', fontWeight: '800', fontStyle: 'normal', mode: 'word', fontSize: 5.0, uppercase: false, strokeWidth: 0, bgOpacity: 0.85, boxRadius: 0.38, glowBlur: 0, shadow: false, letterSpacing: 0, positionY: 78, progressiveBuild: false, tag: 'Box & Pill' },
+  { id: 'cinema-scope', name: 'Cinema Scope', category: 'retro', fontFamily: '"Cinzel", serif', fontWeight: '700', fontStyle: 'normal', mode: 'sentence', fontSize: 4.6, uppercase: true, strokeWidth: 1, bgOpacity: 0, boxRadius: 0.2, glowBlur: 4, shadow: true, letterSpacing: 3, positionY: 84, progressiveBuild: false, tag: 'Cinema' },
+  { id: 'handwritten-diary', name: 'Handwritten Diary', category: 'lyrics', fontFamily: '"Caveat", cursive', fontWeight: '700', fontStyle: 'normal', mode: 'sentence', fontSize: 6.0, uppercase: false, strokeWidth: 2, bgOpacity: 0, boxRadius: 0.25, glowBlur: 6, shadow: true, letterSpacing: 0.5, positionY: 50, progressiveBuild: false, tag: 'Handwritten' },
+  { id: 'viral-punch', name: 'Viral Punch', category: 'viral', fontFamily: '"Anton", sans-serif', fontWeight: '900', fontStyle: 'normal', mode: 'single', fontSize: 7.4, uppercase: true, strokeWidth: 6, bgOpacity: 0, boxRadius: 0.25, glowBlur: 10, shadow: true, letterSpacing: 1.5, positionY: 54, progressiveBuild: false, tag: 'Viral Reels' },
+  { id: 'mixed-aesthetic', name: 'Mixed Aesthetic', category: 'mixed', fontFamily: '"Montserrat", sans-serif', accentFontFamily: '"Dancing Script", cursive', fontWeight: '800', fontStyle: 'normal', mode: 'word', fontSize: 5.4, uppercase: false, strokeWidth: 2, bgOpacity: 0, boxRadius: 0.3, glowBlur: 8, shadow: true, letterSpacing: 0.5, positionY: 52, progressiveBuild: true, tag: 'Mixed Font' },
+  { id: 'clean-minimal', name: 'Clean Minimal', category: 'plain', fontFamily: '"DM Sans", sans-serif', fontWeight: '600', fontStyle: 'normal', mode: 'sentence', fontSize: 4.6, uppercase: false, strokeWidth: 0, bgOpacity: 0, boxRadius: 0.25, glowBlur: 0, shadow: true, letterSpacing: 0, positionY: 82, progressiveBuild: false, tag: 'Plain Clean' },
+  { id: 'retro-vhs', name: 'Retro VHS', category: 'retro', fontFamily: '"VT323", monospace', fontWeight: '700', fontStyle: 'normal', mode: 'word', fontSize: 5.8, uppercase: true, strokeWidth: 2, bgOpacity: 0.5, boxRadius: 0.16, glowBlur: 12, shadow: true, letterSpacing: 2, positionY: 80, progressiveBuild: false, tag: 'Retro VHS' },
+  { id: 'lyric-poetry', name: 'Lyric Poetry', category: 'lyrics', fontFamily: '"Playfair Display", serif', accentFontFamily: '"Great Vibes", cursive', fontWeight: '700', fontStyle: 'italic', mode: 'sentence', fontSize: 5.2, uppercase: false, strokeWidth: 1, bgOpacity: 0, boxRadius: 0.25, glowBlur: 6, shadow: true, letterSpacing: 0.5, positionY: 50, progressiveBuild: false, tag: 'Poetry' },
+  { id: 'podcast-card', name: 'Podcast Card', category: 'box', fontFamily: '"Plus Jakarta Sans", sans-serif', fontWeight: '800', fontStyle: 'normal', mode: 'word', fontSize: 4.8, uppercase: false, strokeWidth: 0, bgOpacity: 0.88, boxRadius: 0.36, glowBlur: 0, shadow: false, letterSpacing: 0, positionY: 78, progressiveBuild: true, tag: 'Podcast' },
+  { id: 'cyber-hud', name: 'Cyber HUD', category: 'neon', fontFamily: '"Orbitron", sans-serif', fontWeight: '800', fontStyle: 'normal', mode: 'word', fontSize: 4.8, uppercase: true, strokeWidth: 2, bgOpacity: 0.4, boxRadius: 0.22, glowBlur: 20, shadow: true, letterSpacing: 2.5, positionY: 75, progressiveBuild: false, tag: 'Sci-Fi' },
+  { id: 'street-marker', name: 'Street Marker', category: 'viral', fontFamily: '"Permanent Marker", cursive', fontWeight: '700', fontStyle: 'normal', mode: 'word', fontSize: 5.8, uppercase: false, strokeWidth: 4, bgOpacity: 0, boxRadius: 0.25, glowBlur: 8, shadow: true, letterSpacing: 1, positionY: 64, progressiveBuild: true, tag: 'Street' },
+  { id: 'comic-action', name: 'Comic Action', category: 'viral', fontFamily: '"Bangers", cursive', fontWeight: '800', fontStyle: 'normal', mode: 'single', fontSize: 7.2, uppercase: true, strokeWidth: 6, bgOpacity: 0, boxRadius: 0.25, glowBlur: 6, shadow: true, letterSpacing: 2, positionY: 56, progressiveBuild: false, tag: 'Comic' },
+  { id: 'gujarati-festive', name: 'Gujarati Festive', category: 'gujarati', fontFamily: '"Shrikhand", cursive', fontWeight: '700', fontStyle: 'normal', mode: 'word', fontSize: 5.6, uppercase: false, strokeWidth: 3, bgOpacity: 0.25, boxRadius: 0.3, glowBlur: 10, shadow: true, letterSpacing: 0.5, positionY: 78, progressiveBuild: false, tag: 'Gujarati' },
+  { id: 'hindi-shayari', name: 'Hindi Shayari', category: 'hindi', fontFamily: '"Rozha One", serif', accentFontFamily: '"Kalam", cursive', fontWeight: '700', fontStyle: 'normal', mode: 'word', fontSize: 5.6, uppercase: false, strokeWidth: 3, bgOpacity: 0.22, boxRadius: 0.3, glowBlur: 10, shadow: true, letterSpacing: 0.5, positionY: 78, progressiveBuild: false, tag: 'Hindi' },
 ]
+
+const PROCEDURAL_COLOR_THEMES: ColorThemeRecipe[] = [
+  { id: 'sig-neon', name: 'Signature Neon', textColor: '#FFFFFF', highlightColor: '#22FF88', strokeColor: '#04120B', glowColor: '#22FF88', bgColor: '#08120E' },
+  { id: 'cyber-cyan', name: 'Cyber Cyan', textColor: '#F0FDFF', highlightColor: '#00E5FF', strokeColor: '#04141D', glowColor: '#00E5FF', bgColor: '#06151C' },
+  { id: 'sunset-gold', name: 'Sunset Gold', textColor: '#FFFBEB', highlightColor: '#FACC15', strokeColor: '#1C1104', glowColor: '#F59E0B', bgColor: '#1C1406' },
+  { id: 'rose-velvet', name: 'Rose Velvet', textColor: '#FFF1F2', highlightColor: '#FB7185', strokeColor: '#22060D', glowColor: '#F43F5E', bgColor: '#1D0810' },
+  { id: 'pure-mono', name: 'Pure Mono', textColor: '#FFFFFF', highlightColor: '#E2E8F0', strokeColor: '#000000', glowColor: '#FFFFFF', bgColor: '#0B0F14' },
+  { id: 'electric-violet', name: 'Electric Violet', textColor: '#F5F3FF', highlightColor: '#C084FC', strokeColor: '#160624', glowColor: '#A855F7', bgColor: '#140921' },
+  { id: 'crimson-fire', name: 'Crimson Fire', textColor: '#FEF2F2', highlightColor: '#FF4D4D', strokeColor: '#1F0404', glowColor: '#EF4444', bgColor: '#1C0707' },
+  { id: 'ocean-blue', name: 'Ocean Blue', textColor: '#EFF6FF', highlightColor: '#38BDF8', strokeColor: '#051226', glowColor: '#0EA5E9', bgColor: '#071426' },
+  { id: 'warm-cream', name: 'Warm Cream', textColor: '#1E1410', highlightColor: '#EA580C', strokeColor: '#FFF7ED', glowColor: '#FB923C', bgColor: '#FFEDD5' },
+  { id: 'acid-lime', name: 'Acid Lime', textColor: '#F7FEE7', highlightColor: '#A3E635', strokeColor: '#0D1903', glowColor: '#84CC16', bgColor: '#0E1706' },
+]
+
+const PROCEDURAL_ANIMATIONS: AnimationRecipe[] = [
+  { id: 'pop', label: 'Pop' },
+  { id: 'karaoke', label: 'Karaoke' },
+  { id: 'glow', label: 'Glow' },
+  { id: 'build', label: 'Build', progressive: true },
+  { id: 'fade', label: 'Fade' },
+  { id: 'slide', label: 'Slide' },
+  { id: 'bounce', label: 'Bounce' },
+  { id: 'box', label: 'Pill' },
+]
+
+/**
+ * Procedurally generates 16 × 10 × 8 = 1,280 unique CaptionStyle templates.
+ */
+export function generateCaptionTemplates(): CaptionStyle[] {
+  const generated: CaptionStyle[] = []
+
+  for (const base of PROCEDURAL_BASE_STYLES) {
+    for (const theme of PROCEDURAL_COLOR_THEMES) {
+      for (const anim of PROCEDURAL_ANIMATIONS) {
+        const effectiveBgOpacity = anim.id === 'box' ? Math.max(0.75, base.bgOpacity) : base.bgOpacity
+        generated.push(
+          makeTemplate({
+            presetName: `${base.name} · ${theme.name} (${anim.label})`,
+            templateCategory: base.category,
+            templateTag: `${base.tag} · ${anim.label}`,
+            fontFamily: base.fontFamily,
+            accentFontFamily: base.accentFontFamily || '',
+            accentFontStyle: base.accentFontFamily ? 'italic' : 'normal',
+            accentScale: base.accentFontFamily ? 1.18 : 1.0,
+            fontWeight: base.fontWeight,
+            fontStyle: base.fontStyle,
+            mode: base.mode,
+            animation: anim.id,
+            textColor: theme.textColor,
+            highlightColor: theme.highlightColor,
+            strokeColor: theme.strokeColor,
+            strokeWidth: anim.id === 'box' ? 0 : base.strokeWidth,
+            glowColor: theme.glowColor,
+            glowBlur: anim.id === 'glow' ? Math.max(16, base.glowBlur) : base.glowBlur,
+            bgColor: theme.bgColor,
+            bgOpacity: effectiveBgOpacity,
+            boxRadius: base.boxRadius,
+            fontSize: base.fontSize,
+            positionX: 50,
+            positionY: base.positionY,
+            letterSpacing: base.letterSpacing,
+            progressiveBuild: Boolean(anim.progressive ?? base.progressiveBuild),
+            uppercase: base.uppercase,
+            shadow: effectiveBgOpacity < 0.5 && base.shadow,
+          })
+        )
+      }
+    }
+  }
+
+  return generated
+}
+
+const PROCEDURAL_TEMPLATES: CaptionStyle[] = generateCaptionTemplates()
+
+// Merge all templates with deduplication by presetName (24 Flagship + 84 Curated + 1,280 Procedural = 1,388)
+export const ALL_CAPTION_TEMPLATES: CaptionStyle[] = (() => {
+  const seen = new Set<string>()
+  const merged: CaptionStyle[] = []
+  for (const t of [...FLAGSHIP_TEMPLATES, ...GENERATED_TEMPLATES, ...PROCEDURAL_TEMPLATES]) {
+    if (seen.has(t.presetName)) continue
+    seen.add(t.presetName)
+    merged.push(t)
+  }
+  return merged
+})()

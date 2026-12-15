@@ -24,15 +24,26 @@ import { AutoCaptionStudio } from './components/AutoCaptionStudio'
 import { KineticTypographyStudio } from './components/KineticTypographyStudio'
 import { SignatureVoiceStudio } from './components/voiceStudio/SignatureVoiceStudio'
 import { ScriptToVideoStudio } from './components/ScriptToVideoStudio'
+import { VocalSeparationStudio } from './components/VocalSeparationStudio'
+import { BackgroundChangeStudio } from './components/BackgroundChangeStudio'
 import { SeoAndLegalHub } from './components/SeoAndLegalHub'
 import { LegalPagesView, type InfoPageId } from './components/LegalPagesView'
+import { hasFeatureAccess } from './config/featureAccess'
 import { cloneFileIntoMemory } from './utils/audioExtract'
 import { clearStudioDraft, loadDraftMedia } from './utils/draftStorage'
 
 // Paste your Android APK / Play Store / GitHub Release download URL here whenever ready:
 const APP_DOWNLOAD_URL = ''
 
-type AppView = 'dashboard' | 'captions' | 'kinetic' | 'script' | 'tts' | InfoPageId
+type AppView =
+  | 'dashboard'
+  | 'captions'
+  | 'kinetic'
+  | 'script'
+  | 'tts'
+  | 'vocal-separation'
+  | 'background-change'
+  | InfoPageId
 
 const PAGE_TITLES: Record<AppView, string> = {
   dashboard: 'Signature Studio — Free AI Auto Captions, Lyrics & Online Video Editor',
@@ -40,6 +51,8 @@ const PAGE_TITLES: Record<AppView, string> = {
   script: 'Script to Video Studio — Signature Studio',
   tts: 'Signature Voice Studio — Signature Studio',
   captions: 'Auto Caption & Lyrics Studio — Signature Studio',
+  'vocal-separation': 'AI Vocal & Instrumental Splitter — Signature Studio',
+  'background-change': 'AI Video Background Changer — Signature Studio',
   guides: 'Creator Guides & Tutorials — Signature Studio',
   about: 'About Us — Signature Studio',
   'privacy-policy': 'Privacy Policy — Signature Studio',
@@ -61,6 +74,12 @@ function getViewFromPathname(pathname: string): AppView {
     case '/tts':
     case '/voice':
       return 'tts'
+    case '/vocal-separation':
+    case '/audio':
+      return 'vocal-separation'
+    case '/background-change':
+    case '/bg-remove':
+      return 'background-change'
     case '/guides':
       return 'guides'
     case '/about':
@@ -139,19 +158,21 @@ const STUDIO_TOOLS: ToolItem[] = [
   },
   {
     id: 'audio',
-    name: 'Audio Editor',
-    desc: 'Waveform trim, cut, merge, EQ, fade & noise reduction',
+    name: 'Vocal & Audio Splitter',
+    desc: 'Demucs AI vocal & instrumental stem separation with downloads',
     icon: AudioWaveform,
-    phase: 'Phase 4',
-    statusText: 'Powered by Web Audio API + FFmpeg.wasm directly on device.',
+    phase: 'Live · Phase 4',
+    featured: true,
+    statusText: 'Separate songs into clean vocal and instrumental tracks via Demucs AI.',
   },
   {
     id: 'bg-remove',
-    name: 'Background Remover',
-    desc: 'Free transparent PNG cutout · Video matting & chroma key',
+    name: 'Background Changer',
+    desc: 'MediaPipe AI video person cutout · Color, gradient, blur & image',
     icon: Scissors,
-    phase: 'Phase 4',
-    statusText: 'Client-side AI image cutout (₹0) + green screen video replacement.',
+    phase: 'Live · Phase 4',
+    featured: true,
+    statusText: 'Client-side MediaPipe Selfie Segmentation video background replacement (₹0).',
   },
   {
     id: 'video-editor',
@@ -290,6 +311,14 @@ export default function App() {
       navigateTo('tts')
       return
     }
+    if (tool.id === 'audio' && hasFeatureAccess('vocal_separation')) {
+      navigateTo('vocal-separation')
+      return
+    }
+    if (tool.id === 'bg-remove' && hasFeatureAccess('background_change')) {
+      navigateTo('background-change')
+      return
+    }
     setSelectedTool(tool)
   }
 
@@ -313,7 +342,9 @@ export default function App() {
     view !== 'captions' &&
     view !== 'kinetic' &&
     view !== 'script' &&
-    view !== 'tts'
+    view !== 'tts' &&
+    view !== 'vocal-separation' &&
+    view !== 'background-change'
 
   return (
     <div className="min-h-screen bg-studio-bg pb-24 text-white lg:pb-12">
@@ -387,6 +418,10 @@ export default function App() {
         <ScriptToVideoStudio onBack={() => navigateTo('dashboard')} />
       ) : view === 'tts' ? (
         <SignatureVoiceStudio onBack={() => navigateTo('dashboard')} />
+      ) : view === 'vocal-separation' ? (
+        <VocalSeparationStudio onBack={() => navigateTo('dashboard')} />
+      ) : view === 'background-change' ? (
+        <BackgroundChangeStudio onBack={() => navigateTo('dashboard')} />
       ) : isInfoPage ? (
         <LegalPagesView
           page={view}
@@ -436,7 +471,7 @@ export default function App() {
                     Workspace Status
                   </span>
                   <span className="rounded-md bg-studio-elevated px-2 py-0.5 text-[11px] font-bold text-studio-neon">
-                    Phase 3 Live
+                    Phase 4 Live
                   </span>
                 </div>
                 <p className="mt-3 text-2xl font-extrabold text-white">Free Tier</p>

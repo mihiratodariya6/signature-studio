@@ -41,6 +41,9 @@ import {
   Film,
 } from 'lucide-react'
 import type { LocalMediaInfo } from './VideoWorkspace'
+import { finalizeWhatsAppSafeMp4 } from '../utils/mp4Finalize'
+import { GOOGLE_FONTS_CATALOG, loadGoogleFont } from '../data/googleFonts'
+import { safeWorkerCall } from '../utils/safeWorkerCall'
 import { GroqKeyGuideModal } from './GroqKeyGuideModal'
 import {
   CAPTION_FONTS,
@@ -123,6 +126,32 @@ interface StudioExportOptions {
   mimeType: string
 }
 
+interface MergedFontOption {
+  label: string
+  value: string
+  sample: string
+  tag: string
+  category: FontCategory
+}
+
+const ALL_AVAILABLE_FONTS: MergedFontOption[] = (() => {
+  const seen = new Set<string>()
+  const merged: MergedFontOption[] = []
+  for (const f of [...CAPTION_FONTS, ...GOOGLE_FONTS_CATALOG]) {
+    const key = f.label.trim().toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push({
+      label: f.label,
+      value: f.value,
+      sample: f.sample,
+      tag: f.tag,
+      category: f.category,
+    })
+  }
+  return merged
+})()
+
 const RESOLUTION_PRESETS: Array<{
   id: ExportResolutionPreset
   label: string
@@ -160,10 +189,11 @@ function computeExportDimensions(
 
 function buildBrandedExportFilename(originalName: string, extension: string): string {
   const withoutExt = originalName.replace(/\.[^/.]+$/, '').trim() || 'video'
-  const cleanBase = withoutExt
-    .replace(/-?signaturestudio$/i, '')
-    .replace(/[^\w.-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'video'
+  const cleanBase =
+    withoutExt
+      .replace(/-?signaturestudio$/i, '')
+      .replace(/[^\w.-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'video'
   return `${cleanBase}-signaturestudio.${extension}`
 }
 
@@ -178,7 +208,7 @@ const TIMING_LABELS: Record<TimingSource, { label: string; tone: string }> = {
 }
 
 const FONT_CATEGORIES: Array<{ id: FontCategory; label: string }> = [
-  { id: 'all', label: `All (${CAPTION_FONTS.length})` },
+  { id: 'all', label: `All (${ALL_AVAILABLE_FONTS.length})` },
   { id: 'gujarati', label: 'Gujarati' },
   { id: 'hindi', label: 'Hindi' },
   { id: 'stylish', label: 'Stylish' },
@@ -324,8 +354,10 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
   const [styleSection, setStyleSection] = useState<'templates' | 'fonts' | 'customize'>('templates')
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory>('all')
   const [templateSearch, setTemplateSearch] = useState<string>('')
+  const [visibleTemplatesCount, setVisibleTemplatesCount] = useState<number>(48)
   const [fontCategory, setFontCategory] = useState<FontCategory>('all')
   const [fontSearch, setFontSearch] = useState<string>('')
+  const [visibleFontsCount, setVisibleFontsCount] = useState<number>(40)
 
   const segmentsRef = useRef<CaptionSegment[]>(segments)
   const styleRef = useRef<CaptionStyle>(style)
@@ -354,7 +386,30 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     lastRenderKeyRef.current = ''
   }, [style])
 
+  // Dynamically load selected Google Fonts & redraw canvas once font finishes downloading
+  useEffect(() => {
+    loadGoogleFont(style.fontFamily)
+    if (style.accentFontFamily) {
+      loadGoogleFont(style.accentFontFamily)
+    }
+    let cancelled = false
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) {
+          lastRenderKeyRef.current = ''
+        }
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [style.fontFamily, style.accentFontFamily])
+
   const applyTemplate = (preset: CaptionStyle) => {
+    loadGoogleFont(preset.fontFamily)
+    if (preset.accentFontFamily) {
+      loadGoogleFont(preset.accentFontFamily)
+    }
     updateStyle((prev) => ({
       ...preset,
       positionX: preset.templateCategory === 'plain' ? preset.positionX : prev.positionX,
@@ -375,15 +430,42 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     })
   }, [templateCategory, templateSearch])
 
+  const visibleTemplates = useMemo(
+    () => filteredTemplates.slice(0, visibleTemplatesCount),
+    [filteredTemplates, visibleTemplatesCount]
+  )
+
   const filteredFonts = useMemo(() => {
     const q = fontSearch.trim().toLowerCase()
-    return CAPTION_FONTS.filter((f) => {
+    return ALL_AVAILABLE_FONTS.filter((f) => {
       const catOk = fontCategory === 'all' || f.category === fontCategory
       const queryOk =
         !q || f.label.toLowerCase().includes(q) || f.tag.toLowerCase().includes(q)
       return catOk && queryOk
     })
   }, [fontCategory, fontSearch])
+
+  const visibleFonts = useMemo(
+    () => filteredFonts.slice(0, visibleFontsCount),
+    [filteredFonts, visibleFontsCount]
+  )
+
+  // Lazy-load Google Fonts for currently visible template cards
+  useEffect(() => {
+    if (activeTab !== 'style' || styleSection !== 'templates') return
+    const families = new Set<string>()
+    for (const t of visibleTemplates) {
+      families.add(t.fontFamily)
+      if (t.accentFontFamily) families.add(t.accentFontFamily)
+    }
+    families.forEach((fam) => loadGoogleFont(fam))
+  }, [activeTab, styleSection, visibleTemplates])
+
+  // Lazy-load Google Fonts for currently visible font cards
+  useEffect(() => {
+    if (activeTab !== 'style' || styleSection !== 'fonts') return
+    visibleFonts.forEach((f) => loadGoogleFont(f.label))
+  }, [activeTab, styleSection, visibleFonts])
 
   const [expandedWordSegId, setExpandedWordSegId] = useState<string | null>(null)
   const [showSearchBar, setShowSearchBar] = useState<boolean>(false)
@@ -445,7 +527,6 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     let cancelled = false
 
     const hydrateOrStoreMedia = async () => {
-      // Persist the active video file so browser refresh restores it automatically
       await saveDraftMedia({
         mediaKey: currentMediaKey,
         file: media.file,
@@ -487,7 +568,11 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
   // Auto-save editing draft (captions, style, lyrics, settings) smoothly whenever user edits
   useEffect(() => {
     if (!media || !currentMediaKey || draftHydratedKeyRef.current !== currentMediaKey) return
-    if (segments.length === 0 && !rawLyrics.trim() && style.presetName === DEFAULT_PLAIN_STYLE.presetName) {
+    if (
+      segments.length === 0 &&
+      !rawLyrics.trim() &&
+      style.presetName === DEFAULT_PLAIN_STYLE.presetName
+    ) {
       return
     }
 
@@ -518,68 +603,14 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     vocalEqFocus,
   ])
 
+  // Spawn background workers (event/timeout/crash handling managed via safeWorkerCall)
   useEffect(() => {
     const wWorker = new Worker(new URL('../workers/whisperWorker.ts', import.meta.url), {
       type: 'module',
     })
-
-    wWorker.onmessage = (e: MessageEvent) => {
-      const data = e.data
-      if (data.status === 'loading') {
-        setAiStatus('loading')
-        setAiMessage(data.message)
-        setAiProgress(data.progress || 10)
-      } else if (data.status === 'transcribing') {
-        setAiStatus('transcribing')
-        setAiMessage(data.message)
-        setAiProgress(data.progress || 60)
-      } else if (data.status === 'complete') {
-        const incoming: CaptionSegment[] = data.segments || []
-        commitSegments(incoming)
-        setAiStatus('done')
-        setAiProgress(100)
-        setAiMessage(
-          incoming.length
-            ? `Generated ${incoming.length} caption line(s) (${data.timingSource === 'whisper-word' ? 'Whisper word timestamps' : 'chunk timestamps'}).`
-            : 'No clear vocals detected. Try Song Mode or Lyrics Sync.'
-        )
-        setActiveTab('style')
-      } else if (data.status === 'error') {
-        setAiStatus('error')
-        setAiMessage(data.error || 'AI transcription failed.')
-      }
-    }
-
-    wWorker.onerror = () => {
-      setAiStatus('error')
-      setAiMessage('Local AI worker stopped (low device RAM). Switch AI Engine to Cloud Fast.')
-    }
-
     const aWorker = new Worker(new URL('../workers/alignmentWorker.ts', import.meta.url), {
       type: 'module',
     })
-
-    aWorker.onmessage = (e: MessageEvent) => {
-      const data = e.data
-      if (data.status === 'aligning') {
-        setAiStatus('aligning')
-        setAiMessage(data.message)
-        setAiProgress(data.progress || 40)
-      } else if (data.status === 'complete') {
-        commitSegments(data.segments || [])
-        setAiStatus('done')
-        setAiProgress(100)
-        setAiMessage(data.note || 'Word alignment finished.')
-      } else if (data.status === 'error') {
-        setAiStatus('error')
-        setAiMessage(data.error || 'Word alignment failed.')
-      }
-    }
-
-    aWorker.onerror = () => {
-      setAiStatus('error')
-      setAiMessage('Word alignment worker crashed unexpectedly. Please try again.')
-    }
 
     whisperWorkerRef.current = wWorker
     alignmentWorkerRef.current = aWorker
@@ -589,7 +620,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       wWorker.terminate()
       aWorker.terminate()
     }
-  }, [commitSegments])
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -795,7 +826,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     return extracted.samples
   }
 
-  const startLocalWhisperWorker = (
+  const startLocalWhisperWorker = async (
     audio: Float32Array,
     localModel: 'Xenova/whisper-small' | 'Xenova/whisper-base',
     noticeMessage: string
@@ -804,15 +835,61 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     setAiStatus('loading')
     setAiProgress(12)
     setAiMessage(noticeMessage)
-    whisperWorkerRef.current.postMessage({
-      type: 'transcribe',
-      audio,
-      modelId: localModel,
-      language,
-      outputMode,
-      transcriptionMode,
-      duration: media.duration,
-    })
+
+    try {
+      const data = await safeWorkerCall<{
+        status: string
+        segments?: CaptionSegment[]
+        timingSource?: string
+      }>(
+        whisperWorkerRef.current,
+        {
+          type: 'transcribe',
+          audio,
+          modelId: localModel,
+          language,
+          outputMode,
+          transcriptionMode,
+          duration: media.duration,
+        },
+        {
+          timeoutMs: 180000,
+          onProgress: (progressData) => {
+            if (progressData.status === 'loading') {
+              setAiStatus('loading')
+              setAiMessage(progressData.message)
+              setAiProgress(progressData.progress || 10)
+            } else if (progressData.status === 'transcribing') {
+              setAiStatus('transcribing')
+              setAiMessage(progressData.message)
+              setAiProgress(progressData.progress || 60)
+            }
+          },
+        }
+      )
+
+      const incoming: CaptionSegment[] = data.segments || []
+      commitSegments(incoming)
+      setAiStatus('done')
+      setAiProgress(100)
+      setAiMessage(
+        incoming.length
+          ? `Generated ${incoming.length} caption line(s) (${data.timingSource === 'whisper-word' ? 'Whisper word timestamps' : 'chunk timestamps'}).`
+          : 'No clear vocals detected. Try Song Mode or Lyrics Sync.'
+      )
+      setActiveTab('style')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'AI transcription failed.'
+      if (/timeout|crash|messageerror/i.test(msg) && whisperWorkerRef.current) {
+        whisperWorkerRef.current.terminate()
+        whisperWorkerRef.current = new Worker(
+          new URL('../workers/whisperWorker.ts', import.meta.url),
+          { type: 'module' }
+        )
+      }
+      setAiStatus('error')
+      setAiMessage(msg)
+    }
   }
 
   const triggerOfflineFallbackOnPC = async () => {
@@ -823,7 +900,11 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       setAiProgress(8)
       setAiMessage('Preparing audio for Local Offline AI on PC...')
       const audio = await getOrExtractAudio()
-      startLocalWhisperWorker(audio, 'Xenova/whisper-small', 'Starting Local Offline Whisper...')
+      await startLocalWhisperWorker(
+        audio,
+        'Xenova/whisper-small',
+        'Starting Local Offline Whisper...'
+      )
     } catch (err) {
       setAiStatus('error')
       setAiMessage(err instanceof Error ? err.message : 'Audio extraction failed.')
@@ -954,7 +1035,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
           : 'Decoding 16kHz mono audio track...'
       )
       const audio = await getOrExtractAudio()
-      startLocalWhisperWorker(
+      await startLocalWhisperWorker(
         audio,
         modelId === 'Xenova/whisper-base' ? 'Xenova/whisper-base' : 'Xenova/whisper-small',
         'Starting Local Offline Whisper...'
@@ -982,17 +1063,47 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       setAiMessage('Preparing audio for onset & VAD word alignment...')
       const audio = await getOrExtractAudio()
 
-      alignmentWorkerRef.current.postMessage({
-        type: 'align',
-        audio,
-        sampleRate: 16000,
-        segments,
-        language,
-        duration: media.duration,
-      })
+      const data = await safeWorkerCall<{
+        status: string
+        segments?: CaptionSegment[]
+        note?: string
+      }>(
+        alignmentWorkerRef.current,
+        {
+          type: 'align',
+          audio,
+          sampleRate: 16000,
+          segments,
+          language,
+          duration: media.duration,
+        },
+        {
+          timeoutMs: 120000,
+          onProgress: (progressData) => {
+            if (progressData.status === 'aligning') {
+              setAiStatus('aligning')
+              setAiMessage(progressData.message)
+              setAiProgress(progressData.progress || 40)
+            }
+          },
+        }
+      )
+
+      commitSegments(data.segments || [])
+      setAiStatus('done')
+      setAiProgress(100)
+      setAiMessage(data.note || 'Word alignment finished.')
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not run word alignment.'
+      if (/timeout|crash|messageerror/i.test(msg) && alignmentWorkerRef.current) {
+        alignmentWorkerRef.current.terminate()
+        alignmentWorkerRef.current = new Worker(
+          new URL('../workers/alignmentWorker.ts', import.meta.url),
+          { type: 'module' }
+        )
+      }
       setAiStatus('error')
-      setAiMessage(err instanceof Error ? err.message : 'Could not run word alignment.')
+      setAiMessage(msg)
     }
   }
 
@@ -1393,6 +1504,15 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
     let exportedFileName = ''
 
     try {
+      // Ensure active fonts are loaded before rendering export frames
+      loadGoogleFont(styleRef.current.fontFamily)
+      if (styleRef.current.accentFontFamily) {
+        loadGoogleFont(styleRef.current.accentFontFamily)
+      }
+      if (typeof document !== 'undefined' && 'fonts' in document) {
+        await document.fonts.ready.catch(() => {})
+      }
+
       exportVideo = document.createElement('video')
       exportVideo.src = media.url
       exportVideo.muted = false
@@ -1423,6 +1543,9 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       audioCtx = new AudioCtxClass()
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume().catch(() => {})
+      }
       const sourceNode = audioCtx.createMediaElementSource(exportVideo)
       const destNode = audioCtx.createMediaStreamDestination()
       sourceNode.connect(destNode)
@@ -1455,21 +1578,35 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       const exportPromise = new Promise<boolean>((resolve, reject) => {
         if (!recorder) return resolve(false)
         recorder.onerror = () => reject(new Error('Browser video encoder encountered an error.'))
-        recorder.onstop = () => {
-          if (!cancelExportRef.current && chunks.length > 0) {
-            const ext = chosenMime.includes('mp4') ? 'mp4' : 'webm'
-            exportedFileName = buildBrandedExportFilename(media.name, ext)
-            const blob = new Blob(chunks, { type: chosenMime || 'video/webm' })
-            const url = URL.createObjectURL(blob)
-            const a = document.createElement('a')
-            a.href = url
-            a.download = exportedFileName
-            a.click()
-            setTimeout(() => URL.revokeObjectURL(url), 1000)
-            resolve(true)
-            return
+        recorder.onstop = async () => {
+          try {
+            if (!cancelExportRef.current && chunks.length > 0) {
+              const isMp4 = chosenMime.includes('mp4')
+              const ext = isMp4 ? 'mp4' : 'webm'
+              exportedFileName = buildBrandedExportFilename(media.name, ext)
+              const rawBlob = new Blob(chunks, { type: chosenMime || 'video/webm' })
+
+              let finalBlob = rawBlob
+              if (isMp4) {
+                setExportProgress(97)
+                const result = await finalizeWhatsAppSafeMp4(rawBlob, chosenMime)
+                finalBlob = result.blob
+              }
+
+              setExportProgress(100)
+              const url = URL.createObjectURL(finalBlob)
+              const a = document.createElement('a')
+              a.href = url
+              a.download = exportedFileName
+              a.click()
+              setTimeout(() => URL.revokeObjectURL(url), 15000)
+              resolve(true)
+              return
+            }
+            resolve(false)
+          } catch (err) {
+            reject(err instanceof Error ? err : new Error('Failed to finalize exported video.'))
           }
-          resolve(false)
         }
       })
 
@@ -1486,7 +1623,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
         ctx.drawImage(exportVideo, 0, 0, outW, outH)
         drawCaptionsOnCanvas(ctx, outW, outH, exportVideo.currentTime, activeSegments, activeStyle)
         setExportProgress(
-          Math.min(99, Math.round((exportVideo.currentTime / (exportVideo.duration || 1)) * 100))
+          Math.min(95, Math.round((exportVideo.currentTime / (exportVideo.duration || 1)) * 95))
         )
         if (!exportVideo.ended && !exportVideo.paused) {
           drawRaf = requestAnimationFrame(drawFrame)
@@ -1495,7 +1632,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
 
       exportVideo.onended = () => {
         cancelAnimationFrame(drawRaf)
-        setExportProgress(100)
+        setExportProgress(96)
         if (recorder && recorder.state !== 'inactive') recorder.stop()
       }
 
@@ -1508,7 +1645,9 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
       if (didFinish) {
         await clearStudioDraft()
         setDraftStatus('cleared')
-        setExportSuccessNotice(`Exported "${exportedFileName}" (${outW}×${outH})! Auto-saved draft cleared.`)
+        setExportSuccessNotice(
+          `Exported "${exportedFileName}" (${outW}×${outH})! Auto-saved draft cleared.`
+        )
       }
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Video export failed.')
@@ -1573,7 +1712,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
               )}
             </div>
             <p className="text-[11px] text-studio-cyan">
-              Plain Default · {ALL_CAPTION_TEMPLATES.length} Pro Templates · {CAPTION_FONTS.length} Fonts · Mixed-Font Build
+              Plain Default · {ALL_CAPTION_TEMPLATES.length} Pro Templates · {ALL_AVAILABLE_FONTS.length} Fonts · Mixed-Font Build
             </p>
           </div>
         </div>
@@ -1616,7 +1755,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/60 bg-red-500/20 px-3.5 py-2 text-xs font-extrabold text-red-200 transition hover:bg-red-500/30"
             >
               <Loader2 className="h-4 w-4 animate-spin" />
-              {exportProgress}% · Cancel
+              {exportProgress === 97 ? 'Finalizing MP4...' : `${exportProgress}% · Cancel`}
             </button>
           ) : (
             <button
@@ -2043,7 +2182,7 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                         : 'text-studio-muted hover:text-white'
                     }`}
                   >
-                    Fonts ({CAPTION_FONTS.length})
+                    Fonts ({ALL_AVAILABLE_FONTS.length})
                   </button>
                   <button
                     onClick={() => setStyleSection('customize')}
@@ -2062,7 +2201,10 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                     <input
                       type="text"
                       value={templateSearch}
-                      onChange={(e) => setTemplateSearch(e.target.value)}
+                      onChange={(e) => {
+                        setTemplateSearch(e.target.value)
+                        setVisibleTemplatesCount(48)
+                      }}
                       placeholder="Find a template (e.g. Plain, Scribble, Rose, Gujarati, Neon)..."
                       className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white outline-none focus:border-studio-neon"
                     />
@@ -2071,7 +2213,10 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       {TEMPLATE_CATEGORIES.map((cat) => (
                         <button
                           key={cat.id}
-                          onClick={() => setTemplateCategory(cat.id)}
+                          onClick={() => {
+                            setTemplateCategory(cat.id)
+                            setVisibleTemplatesCount(48)
+                          }}
                           className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
                             templateCategory === cat.id
                               ? 'bg-studio-cyan text-studio-bg'
@@ -2084,14 +2229,14 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2.5 overflow-y-auto pr-1">
-                      {filteredTemplates.map((preset) => {
+                      {visibleTemplates.map((preset, idx) => {
                         const isSelected = style.presetName === preset.presetName
                         const isPlain = preset.animation === 'none'
                         const isDarkText = preset.textColor.toLowerCase() === '#1e1410'
 
                         return (
                           <button
-                            key={preset.presetName}
+                            key={`${preset.presetName}-${idx}`}
                             onClick={() => applyTemplate(preset)}
                             className={`flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${
                               isSelected
@@ -2173,6 +2318,16 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                           </button>
                         )
                       })}
+
+                      {filteredTemplates.length > visibleTemplatesCount && (
+                        <button
+                          type="button"
+                          onClick={() => setVisibleTemplatesCount((c) => c + 48)}
+                          className="col-span-2 rounded-xl border border-studio-cyan/40 bg-studio-bg py-2 text-center text-[11px] font-bold text-studio-cyan transition hover:border-studio-neon hover:text-studio-neon"
+                        >
+                          Load More Templates ({visibleTemplates.length} / {filteredTemplates.length})
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2182,8 +2337,11 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                     <input
                       type="text"
                       value={fontSearch}
-                      onChange={(e) => setFontSearch(e.target.value)}
-                      placeholder="Search font (e.g. Shrikhand, Rozha, Montserrat)..."
+                      onChange={(e) => {
+                        setFontSearch(e.target.value)
+                        setVisibleFontsCount(40)
+                      }}
+                      placeholder="Search 200+ fonts (e.g. Shrikhand, Rozha, Montserrat, Pacifico)..."
                       className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white outline-none focus:border-studio-neon"
                     />
 
@@ -2191,7 +2349,10 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       {FONT_CATEGORIES.map((cat) => (
                         <button
                           key={cat.id}
-                          onClick={() => setFontCategory(cat.id)}
+                          onClick={() => {
+                            setFontCategory(cat.id)
+                            setVisibleFontsCount(40)
+                          }}
                           className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
                             fontCategory === cat.id
                               ? 'bg-studio-cyan text-studio-bg'
@@ -2204,12 +2365,15 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 overflow-y-auto pr-1">
-                      {filteredFonts.map((font) => {
+                      {visibleFonts.map((font) => {
                         const active = style.fontFamily === font.value
                         return (
                           <button
                             key={font.label}
-                            onClick={() => updateStyle((p) => ({ ...p, fontFamily: font.value }))}
+                            onClick={() => {
+                              loadGoogleFont(font.label)
+                              updateStyle((p) => ({ ...p, fontFamily: font.value }))
+                            }}
                             className={`rounded-xl border px-3 py-2.5 text-left transition ${
                               active
                                 ? 'border-studio-neon bg-studio-neon/10 text-studio-neon'
@@ -2229,6 +2393,16 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                           </button>
                         )
                       })}
+
+                      {filteredFonts.length > visibleFontsCount && (
+                        <button
+                          type="button"
+                          onClick={() => setVisibleFontsCount((c) => c + 40)}
+                          className="col-span-2 rounded-xl border border-studio-cyan/40 bg-studio-bg py-2 text-center text-[11px] font-bold text-studio-cyan transition hover:border-studio-neon hover:text-studio-neon"
+                        >
+                          Load More Fonts ({visibleFonts.length} / {filteredFonts.length})
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2364,17 +2538,18 @@ export const AutoCaptionStudio: React.FC<AutoCaptionStudioProps> = ({
                       </label>
                       <select
                         value={style.accentFontFamily || ''}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          if (e.target.value) loadGoogleFont(e.target.value)
                           updateStyle((p) => ({
                             ...p,
                             accentFontFamily: e.target.value,
                             accentScale: e.target.value ? p.accentScale || 1.2 : 1.0,
                           }))
-                        }
+                        }}
                         className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-white"
                       >
                         <option value="">Same as Base Font (No Mixed Font)</option>
-                        {CAPTION_FONTS.map((font) => (
+                        {ALL_AVAILABLE_FONTS.map((font) => (
                           <option key={font.label} value={font.value}>
                             {font.label} ({font.tag})
                           </option>
